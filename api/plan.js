@@ -1,9 +1,9 @@
-// POST /api/plan  { meals: "tacos, chili", servings: 6 }
+// POST /api/plan  { meals: ["Tacos", "Beef chili"] | "tacos, chili", servings: 6 }
 // Finds reference recipes, asks Claude for a merged list with price estimates,
-// then swaps in live Kroger prices when Kroger is set up.
+// swaps in live Kroger prices, and anchors the other stores' estimates to them.
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { findRecipes } from '../lib/recipes.js';
-import { planWithClaude } from '../lib/claude.js';
+import { planWithClaude, STORES } from '../lib/claude.js';
 import { krogerConfigured, krogerPrice } from '../lib/kroger.js';
 import { get, set, bumpDailyCount, DEFAULT_PANTRY } from '../lib/store.js';
 
@@ -19,14 +19,33 @@ function isPantryItem(itemName, pantry) {
   });
 }
 
+// Claude's estimates for every store come from the same picture of prices. Where Kroger's real
+// price is known, scale the other stores' estimates by how far off Claude's Kroger guess was,
+// so they track today's real prices. Limited to 0.6x-1.6x so one odd match can't skew things.
+export function anchorToKroger(item, krogerEstimate) {
+  const live = item.prices.Kroger;
+  if (!item.live || !krogerEstimate || !live) return item;
+  const ratio = Math.min(1.6, Math.max(0.6, live / krogerEstimate));
+  for (const s of STORES) {
+    if (s !== 'Kroger' && typeof item.prices[s] === 'number') item.prices[s] = Math.round(item.prices[s] * ratio * 100) / 100;
+  }
+  item.anchored = Math.round(ratio * 100) / 100;
+  return item;
+}
+
+export function parseMeals(raw) {
+  const list = Array.isArray(raw) ? raw.map(String) : String(raw || '').split(/[\n,;]+/);
+  const seen = new Set();
+  return list.map(s => s.trim().slice(0, 80)).filter(s => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase())).slice(0, 14);
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
   if (!checkPasscode(req, res)) return;
   try {
     const body = await readJson(req);
-    const meals = String(body.meals || '')
-      .split(/[\n,;]+/).map(s => s.trim()).filter(Boolean).slice(0, 14);
-    if (!meals.length) return res.status(400).json({ error: 'Type at least one meal.' });
+    const meals = parseMeals(body.meals);
+    if (!meals.length) return res.status(400).json({ error: 'Add at least one meal.' });
     const servings = Math.min(20, Math.max(1, Number(body.servings) || 6));
 
     // Storage problems shouldn't block building a list: skip the counter and saving if it fails.
@@ -55,8 +74,10 @@ export default async function handler(req, res) {
         try {
           const found = await krogerPrice(it.krogerSearch, locationId, it.name);
           if (found) {
+            const estimate = it.prices.Kroger;
             it.live = found;
             it.prices.Kroger = Math.round(found.price * it.quantity * 100) / 100;
+            anchorToKroger(it, estimate);
           }
         } catch (e) { errors.push(e.message); }
       }));
@@ -71,7 +92,7 @@ export default async function handler(req, res) {
 
     const result = {
       ...plan,
-      meals: meals.join(', '),
+      meals,
       servings,
       recipes: recipes.map((r, i) => r ? { meal: meals[i], title: r.title, source: r.source, url: r.url } : { meal: meals[i], title: null }),
       liveKroger: live,
@@ -79,7 +100,10 @@ export default async function handler(req, res) {
       krogerStore: live ? (krogerStore?.name ? krogerStore : { id: locationId, name: 'Kroger' }) : null,
       built: new Date().toISOString(),
     };
-    try { await set('latest', result); } catch { /* no storage yet */ }
+    try {
+      await set('latest', result);
+      await set('shop', { built: result.built, checked: [], skip: [] }); // a new list starts a fresh checklist
+    } catch { /* no storage yet */ }
     res.status(200).json(result);
   } catch (e) {
     console.error('plan failed:', e.stack || e);

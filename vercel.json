@@ -1,11 +1,21 @@
 {
   "functions": {
-    "api/plan.js": { "maxDuration": 120 }
+    "api/plan.js": {
+      "maxDuration": 120
+    },
+    "api/deals.js": {
+      "maxDuration": 120
+    }
   },
   "headers": [
     {
       "source": "/sw.js",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ]
 }

@@ -61,3 +61,36 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .note{font-size:13px;color:var(--quiet);margin-top:10px}
 @media(max-width:600px){.store{grid-template-columns:6.5em minmax(0,1fr) 5em}.missing{margin-left:7.2em}table{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.store .fill{transition:none}}
+
+/* Tabs */
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--bg);padding:max(env(safe-area-inset-top),8px) 0 10px;margin-bottom:12px}
+.tabs button{border-radius:999px;font:600 16px Inter,sans-serif}
+.tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* Week planner */
+.days{display:grid;gap:8px}
+.day{display:grid;grid-template-columns:6.5em minmax(0,1fr);align-items:center;gap:10px;margin:0;font-weight:600}
+.day input{font-weight:400}
+@media(max-width:600px){.day{grid-template-columns:5.5em minmax(0,1fr)}}
+
+/* Estimate labels */
+.est{display:inline-block;font-size:11px;font-weight:600;color:var(--quiet);margin-left:4px}
+.store .name .est{margin-left:6px}
+
+/* Shopping checklist */
+.progress{height:10px;background:var(--bar);border-radius:999px;margin-top:14px;overflow:hidden}
+.progress div{height:100%;background:var(--leaf);width:0;transition:width .3s}
+.checklist{list-style:none;margin:0;padding:0}
+.checklist li{border-top:1px solid var(--rule)}
+.checklist li:first-child{border-top:0}
+.checklist label{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px 0;margin:0;font-weight:400;cursor:pointer}
+.checklist input{width:24px;height:24px;min-height:0;padding:0;margin:1px 0 0;accent-color:var(--leaf)}
+.checklist b{white-space:nowrap;font-weight:600}
+.checklist li.done .nm{text-decoration:line-through}
+.checklist li.done{opacity:.5}
+
+/* Deal meals */
+.meal h2{margin-bottom:6px}
+.sales .save s{display:block;font-weight:400;font-size:13px;text-align:right}
+.sales li > span:first-child{min-width:0}
+@media(prefers-reduced-motion:reduce){.progress div{transition:none}}

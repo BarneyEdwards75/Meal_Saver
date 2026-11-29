@@ -29,79 +29,117 @@
   </section>
 
   <div id="app" class="hide">
-    <h1>What's for dinner this week?</h1>
-    <p class="sub">Type the meals. You'll get one shopping list for the family, priced at Kroger, Walmart, Sam's Club and Publix.</p>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button type="button" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="true">Plan</button>
+      <button type="button" role="tab" id="tab-shop" aria-controls="view-shop" aria-selected="false">Shop</button>
+      <button type="button" role="tab" id="tab-deals" aria-controls="view-deals" aria-selected="false">Deals</button>
+    </nav>
 
-    <section class="card" aria-labelledby="meals-h">
-      <label id="meals-h" for="meals">Meals</label>
-      <textarea id="meals" placeholder="Tacos, spaghetti with meat sauce, chicken and rice, breakfast for dinner"></textarea>
-      <div class="row" id="favs" style="margin-top:10px"></div>
-      <div class="row" style="margin-top:14px;justify-content:space-between">
-        <div class="step" aria-label="Servings"><span class="muted">Servings</span>
-          <button type="button" id="minus" aria-label="Fewer servings">−</button><b id="serv">6</b>
-          <button type="button" id="plus" aria-label="More servings">+</button></div>
-        <div class="row">
-          <button type="button" id="saveFav">Save as favorite</button>
-          <button type="button" class="go" id="build">Build my list</button>
+    <!-- ===================== PLAN ===================== -->
+    <section id="view-plan" role="tabpanel" aria-labelledby="tab-plan">
+      <h1>This week's dinners</h1>
+      <p class="sub">Fill in the days you're cooking. Skip the rest. Then build one shopping list for the week.</p>
+
+      <section class="card" aria-label="Meals by day">
+        <div class="days" id="days"></div>
+        <div class="row" id="favs" style="margin-top:12px"></div>
+        <div class="row" style="margin-top:14px;justify-content:space-between">
+          <div class="step" aria-label="Servings"><span class="muted">Servings</span>
+            <button type="button" id="minus" aria-label="Fewer servings">−</button><b id="serv">6</b>
+            <button type="button" id="plus" aria-label="More servings">+</button></div>
+          <div class="row">
+            <button type="button" id="saveFav">Save as favorites</button>
+            <button type="button" class="go" id="build">Build shopping list</button>
+          </div>
         </div>
-      </div>
-      <div class="status muted" id="status" role="status"></div>
-    </section>
+        <div class="status muted" id="status" role="status"></div>
+        <p style="margin:6px 0 0"><button type="button" id="newWeek" class="link">Start a new week</button></p>
+      </section>
 
-    <section class="card hide" id="results" aria-labelledby="tot-h">
-      <h2 id="tot-h">Total by store</h2>
-      <div class="stores" id="stores"></div>
-      <div class="plans" id="plans"></div>
-      <p class="note" id="priceNote"></p>
-    </section>
+      <section class="card hide" id="results" aria-labelledby="tot-h">
+        <h2 id="tot-h">Total by store</h2>
+        <div class="stores" id="stores"></div>
+        <div class="plans" id="plans"></div>
+        <p class="note" id="priceNote"></p>
+      </section>
 
-    <section class="card hide" id="saleCard" aria-labelledby="sale-h">
-      <h2 id="sale-h">On sale at Kroger this week</h2>
-      <ul class="sales" id="sales"></ul>
-      <p class="note">Sale prices come from your Kroger store. Also check the Kroger app for digital coupons on these items before you shop.</p>
-    </section>
+      <section class="card hide" id="saleCard" aria-labelledby="sale-h">
+        <h2 id="sale-h">On sale at Kroger this week</h2>
+        <ul class="sales" id="sales"></ul>
+        <p class="note">Sale prices come from your Kroger store. Also check the Kroger app for digital coupons on these items before you shop.</p>
+      </section>
 
-    <section class="card hide" id="listCard" aria-labelledby="list-h">
-      <h2 id="list-h">Shopping list</h2>
-      <div class="scroll"><table id="list"></table></div>
-      <p class="note" id="recipeNote"></p>
-    </section>
+      <section class="card hide" id="listCard" aria-labelledby="list-h">
+        <h2 id="list-h">Shopping list</h2>
+        <p class="muted" style="margin-top:-6px">Untick anything you already have.</p>
+        <div class="scroll"><table id="list"></table></div>
+        <p class="note" id="recipeNote"></p>
+      </section>
 
-    <section class="card hide" id="shopCard" aria-labelledby="shop-h">
-      <h2 id="shop-h">Take it to the store</h2>
-      <div class="row">
-        <select id="planPick" aria-label="Which plan"></select>
-        <button type="button" id="copy">Copy list</button>
-      </div>
-      <pre id="shopText"></pre>
-    </section>
+      <section class="card hide" id="tipsCard" aria-labelledby="tips-h">
+        <h2 id="tips-h">Deals to look for</h2>
+        <ul class="tips" id="tips"></ul>
+        <p class="note">Clip Kroger digital coupons in the Kroger app (new deals start Wednesdays). Use Walmart Cash or Ibotta for Walmart, not both on the same item.</p>
+      </section>
 
-    <section class="card hide" id="tipsCard" aria-labelledby="tips-h">
-      <h2 id="tips-h">Deals to look for</h2>
-      <ul class="tips" id="tips"></ul>
-      <p class="note">Clip Kroger digital coupons in the Kroger app (new deals start Wednesdays). Use Walmart Cash or Ibotta for Walmart, not both on the same item.</p>
-    </section>
-
-    <section class="card" aria-labelledby="kroger-h">
-      <h2 id="kroger-h">Your Kroger store</h2>
-      <p class="muted" id="krogerNow" style="margin-top:-6px">Live Kroger prices are off.</p>
-      <div id="krogerPick" class="hide">
-        <div class="row">
-          <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code, like 40067" style="flex:1">
-          <button type="button" id="findStores">Find stores</button>
+      <section class="card" aria-labelledby="kroger-h">
+        <h2 id="kroger-h">Your Kroger store</h2>
+        <p class="muted" id="krogerNow" style="margin-top:-6px">Live Kroger prices are off.</p>
+        <div id="krogerPick" class="hide">
+          <div class="row">
+            <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code, like 40067" style="flex:1">
+            <button type="button" id="findStores">Find stores</button>
+          </div>
+          <div class="stack-list" id="storeList"></div>
         </div>
-        <div class="stack-list" id="storeList"></div>
+      </section>
+
+      <section class="card" aria-labelledby="pan-h">
+        <h2 id="pan-h">Always in the pantry</h2>
+        <p class="muted" style="margin-top:-6px">These are left off every list.</p>
+        <div class="row" id="pantry"></div>
+        <div class="row" style="margin-top:10px">
+          <input id="panIn" placeholder="Add an item, like salt" style="flex:1">
+          <button type="button" id="panAdd">Add</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== SHOP ===================== -->
+    <section id="view-shop" role="tabpanel" aria-labelledby="tab-shop" class="hide">
+      <h1>Shopping list</h1>
+      <p class="sub" id="shopSub">Build a list on the Plan tab first.</p>
+      <div id="shopBody" class="hide">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <select id="planPick" aria-label="Which stores"></select>
+            <button type="button" id="copy">Copy list</button>
+          </div>
+          <div class="progress" aria-hidden="true"><div id="progressBar"></div></div>
+          <p class="muted" id="progressText" style="margin:6px 0 0"></p>
+        </div>
+        <div id="shopGroups"></div>
+        <p style="text-align:center"><button type="button" id="clearChecks" class="link">Uncheck everything</button></p>
       </div>
     </section>
 
-    <section class="card" aria-labelledby="pan-h">
-      <h2 id="pan-h">Always in the pantry</h2>
-      <p class="muted" style="margin-top:-6px">These are left off every list.</p>
-      <div class="row" id="pantry"></div>
-      <div class="row" style="margin-top:10px">
-        <input id="panIn" placeholder="Add an item, like salt" style="flex:1">
-        <button type="button" id="panAdd">Add</button>
+    <!-- ===================== DEALS ===================== -->
+    <section id="view-deals" role="tabpanel" aria-labelledby="tab-deals" class="hide">
+      <h1>Meals from this week's sales</h1>
+      <p class="sub">Dinner ideas built around what's on sale at your Kroger right now.</p>
+      <div class="card">
+        <div class="row">
+          <button type="button" class="go" id="findDeals">Find meal ideas</button>
+          <button type="button" id="refreshDeals" class="hide">Check again</button>
+        </div>
+        <div class="status muted" id="dealStatus" role="status"></div>
       </div>
+      <div id="dealMeals"></div>
+      <section class="card hide" id="dealSalesCard" aria-labelledby="dsales-h">
+        <h2 id="dsales-h">On sale at your Kroger</h2>
+        <ul class="sales" id="dealSales"></ul>
+        <p class="note">Kroger digital coupons aren't available to apps. Check the Kroger app for extra coupons on these items.</p>
+      </section>
     </section>
 
     <p class="muted" style="text-align:center"><button type="button" id="logout" class="link">Sign out on this phone</button></p>

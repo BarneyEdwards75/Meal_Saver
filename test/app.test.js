@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { parsePlan, LIST_SCHEMA } from '../lib/claude.js';
 import { chooseProduct } from '../lib/kroger.js';
+import { anchorToKroger, parseMeals } from '../api/plan.js';
 
 const PORT = 3999;
 const FAKE_PORT = 3998;
@@ -54,6 +55,12 @@ function fakeClaude(body, res) {
   if (prompt.includes('Overloaded') && claudeCalls.filter(c => c.messages[0].content.includes('Overloaded')).length === 1) {
     return reply(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
   }
+  if (prompt.includes('on sale this week at')) {
+    return reply(200, { model: req.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ meals: [
+      { name: 'Chicken fajitas', description: 'Sheet-pan fajitas.', sale_items: ['Kroger® Boneless Skinless Chicken Breasts'], other_ingredients: ['tortillas', 'peppers'] },
+      { name: 'Mystery stew', description: 'Uses nothing on sale.', sale_items: ['Not a real product'], other_ingredients: [] },
+    ] }) }] });
+  }
   if (prompt.includes('Toolong')) {
     return reply(200, { model: req.model, stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"items":[' }], usage: { output_tokens: 8000 } });
   }
@@ -79,6 +86,7 @@ before(async () => {
       const p = (description, size, price) => ({ description, items: [{ size, ...(price ? { price } : {}) }] });
       let data = [];
       if (term.includes('beef')) data = [p('Kroger® 80/20 Ground Beef Patties 4 ct', '1.2 lb', { regular: 5.99, promo: 4.49 }), p('Kroger® 80/20 Ground Beef', '1 lb', { regular: 5.49, promo: 4.99 })];
+      else if (term.includes('chicken')) data = [p('Kroger® Boneless Skinless Chicken Breasts', '3 lb', { regular: 9.99, promo: 6.99 })];
       else if (term.includes('taco')) data = [p('Kroger® Original Crisp Taco Shells', '12 ct', { regular: 2.1, promo: 0 })];
       else if (term === 'kroger chili powder 2.5 oz') data = [p('Kroger® Chili Powder', '2.5 oz', null)];
       else if (term === 'chili powder') data = [p('Kroger® Chili Powder', '2.5 oz', { regular: 1.79, promo: 0 })];
@@ -117,7 +125,8 @@ after(async () => {
 
 const call = (path, opts = {}, codeHeader = 'pickles') =>
   fetch(`http://localhost:${PORT}${path}`, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': codeHeader } });
-const build = meals => call('/api/plan', { method: 'POST', body: JSON.stringify({ meals, servings: 6 }) });
+const build = meals => call('/api/plan', { method: 'POST', body: JSON.stringify({ meals: Array.isArray(meals) ? meals : [meals], servings: 6 }) });
+const getData = async () => (await call('/api/data')).json();
 
 test('wrong passcode is refused', async () => {
   const r = await call('/api/data', {}, 'nope');
@@ -189,6 +198,70 @@ test('explains why Kroger prices are not live', async () => {
   d = await (await build('Tacos')).json();
   assert.equal(d.krogerStatus, null);
   assert.ok(d.items.every(it => it.live));
+});
+
+test('other stores are anchored to the live Kroger price', async () => {
+  const d = await (await build('Tacos')).json();
+  const beef = d.items[0];
+  // Claude guessed $12 at Kroger; the live price is $9.98, so Walmart's $10.50 guess scales the same way.
+  assert.equal(beef.prices.Kroger, 9.98);
+  assert.equal(beef.prices.Walmart, Math.round(10.5 * (9.98 / 12) * 100) / 100);
+  assert.equal(beef.anchored, 0.83);
+});
+
+test('anchorToKroger limits extreme adjustments and skips items without a live price', () => {
+  const it = { live: { price: 1 }, prices: { Kroger: 30, Walmart: 10, "Sam's Club": null, Publix: 12 } };
+  anchorToKroger(it, 10); // live is 3x the estimate: capped at 1.6x
+  assert.deepEqual([it.prices.Walmart, it.prices["Sam's Club"], it.prices.Publix], [16, null, 19.2]);
+  const est = { live: null, prices: { Kroger: 5, Walmart: 4 } };
+  anchorToKroger(est, 10);
+  assert.equal(est.prices.Walmart, 4);
+});
+
+test('meals arrive as a list, keep commas inside a meal, and drop blanks and repeats', () => {
+  assert.deepEqual(parseMeals(['Chicken, rice and beans', ' ', 'Tacos', 'tacos']), ['Chicken, rice and beans', 'Tacos']);
+  assert.deepEqual(parseMeals('Tacos, chili'), ['Tacos', 'chili']);
+});
+
+test('the week plan and the shopping checklist are saved and shared', async () => {
+  const week = { days: { Mon: 'Tacos', Wed: 'Beef chili', Fri: '' }, servings: 6 };
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ week }) });
+  let d = await getData();
+  assert.equal(d.week.days.Mon, 'Tacos');
+  assert.equal(d.week.days.Tue, '');
+  assert.equal(d.week.servings, 6);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ shop: { built: 'x', checked: ['Taco shells'], skip: [] } }) });
+  d = await getData();
+  assert.deepEqual(d.shop.checked, ['Taco shells']);
+  await build(['Tacos', 'Beef chili']);
+  d = await getData();
+  assert.deepEqual(d.shop.checked, [], 'a new list starts a fresh checklist');
+  assert.deepEqual(d.latest.meals, ['Tacos', 'Beef chili']);
+});
+
+test('meals from deals use real Kroger sale items and are saved for the day', async () => {
+  const before = claudeCalls.length;
+  let r = await call('/api/deals', { method: 'POST', body: '{}' });
+  let d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.ok(d.sales.some(s => s.product === 'Kroger® Boneless Skinless Chicken Breasts' && s.price === 6.99));
+  assert.ok(d.sales.every(s => s.price < s.regular), 'only items actually on sale');
+  assert.deepEqual(d.meals.map(m => m.name), ['Chicken fajitas'], 'meals that use no real sale item are dropped');
+  assert.equal(claudeCalls.length, before + 1);
+  d = await (await call('/api/deals', { method: 'POST', body: '{}' })).json();
+  assert.equal(d.cached, true);
+  assert.equal(claudeCalls.length, before + 1, 'second visit the same day reuses the result');
+  d = await (await call('/api/deals', { method: 'POST', body: JSON.stringify({ refresh: true }) })).json();
+  assert.equal(d.cached, undefined);
+  assert.equal(claudeCalls.length, before + 2, '"Check again" asks fresh');
+});
+
+test('meals from deals explain what is missing', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: null }) });
+  const r = await call('/api/deals', { method: 'POST', body: '{}' });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Pick your Kroger store/);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: { id: '01400943', name: 'Kroger Simpsonville' } }) });
 });
 
 test('retries once when Claude is overloaded', async () => {

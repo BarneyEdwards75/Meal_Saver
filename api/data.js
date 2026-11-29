@@ -1,13 +1,18 @@
-// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured }
-// POST /api/data  { favorites?: string[], pantry?: string[], krogerStore?: {id,name,address} | null }
+// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop }
+// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop? }  (only the keys sent are saved)
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { get, set, DEFAULT_PANTRY } from '../lib/store.js';
 import { krogerConfigured } from '../lib/kroger.js';
 
-const cleanList = v => (Array.isArray(v) ? v : []).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 200);
+export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const clean = (x, n = 80) => String(x ?? '').trim().slice(0, n);
+const cleanList = v => (Array.isArray(v) ? v : []).map(x => clean(x)).filter(Boolean).slice(0, 200);
 const cleanStore = s => (s && /^[A-Za-z0-9]{1,20}$/.test(String(s.id || ''))
-  ? { id: String(s.id), name: String(s.name || 'Kroger').slice(0, 80), address: String(s.address || '').slice(0, 120) }
+  ? { id: String(s.id), name: clean(s.name || 'Kroger'), address: clean(s.address, 120) }
   : null);
+const cleanWeek = w => ({ days: Object.fromEntries(DAYS.map(d => [d, clean(w?.days?.[d])])), servings: Math.min(20, Math.max(1, Number(w?.servings) || 6)) });
+const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip) });
 
 export default async function handler(req, res) {
   if (!checkPasscode(req, res)) return;
@@ -21,6 +26,8 @@ export default async function handler(req, res) {
           ? { id: process.env.KROGER_LOCATION_ID, name: 'Set in Vercel', address: '' }
           : await get('krogerStore'),
         krogerConfigured: krogerConfigured(),
+        week: (await get('week')) || cleanWeek({}),
+        shop: (await get('shop')) || cleanShop({}),
       });
     }
     if (req.method === 'POST') {
@@ -28,6 +35,8 @@ export default async function handler(req, res) {
       if ('favorites' in body) await set('favorites', cleanList(body.favorites));
       if ('pantry' in body) await set('pantry', cleanList(body.pantry));
       if ('krogerStore' in body) await set('krogerStore', cleanStore(body.krogerStore));
+      if ('week' in body) await set('week', cleanWeek(body.week));
+      if ('shop' in body) await set('shop', cleanShop(body.shop));
       return res.status(200).json({ ok: true });
     }
     res.status(405).json({ error: 'Use GET or POST.' });
