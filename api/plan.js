@@ -58,6 +58,8 @@ export default async function handler(req, res) {
     try { await set('latest', result); } catch { /* no storage yet */ }
     res.status(200).json(result);
   } catch (e) {
-    res.status(500).json({ error: e.message || 'Something went wrong.' });
+    console.error('plan failed:', e.stack || e);
+    const where = (e.stack || '').split('\n').find(l => /\/(lib|api)\//.test(l))?.trim().replace(/^at\s+/, '') || '';
+    res.status(500).json({ error: (e.message || 'Something went wrong.') + (where ? ` [${where.split('/').slice(-2).join('/')}]` : '') });
   }
 }
