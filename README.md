@@ -6,7 +6,7 @@ Type the week's meals and get one shopping list for the family, priced at Kroger
 
 - Finds a reference recipe for each meal (Spoonacular if you add a key, otherwise the free TheMealDB).
 - Asks Claude to scale the recipes, merge duplicate ingredients, and estimate prices at all four stores.
-- Swaps in **live Kroger prices**, including sale prices, from your Kroger store when Kroger is set up.
+- Swaps in **live Kroger prices**, including sale prices, from your Kroger store when Kroger is set up, and lists this week's Kroger sales on your items.
 - Shows the total at each store, the cheapest store for every item, and the best two-store split.
 - Lets you untick items you already have, copy a list grouped by store, save favorite meals and a pantry list.
 - A family passcode keeps strangers out. A daily cap (20 lists by default) keeps AI costs in check.
@@ -40,15 +40,9 @@ Create a new private repository and upload this folder (or use `git push`).
    - Optional: `KROGER_CLIENT_ID`, `KROGER_CLIENT_SECRET`, `KROGER_LOCATION_ID`, `SPOONACULAR_API_KEY`
 3. Redeploy so the settings take effect. Vercel gives you a web address like `meal-saver.vercel.app`.
 
-### 4. Find your Kroger store ID (for live prices)
+### 4. Pick your Kroger store (for live prices)
 
-After adding the Kroger client ID and secret, open this in a browser with the passcode header, or run it from a terminal:
-
-```
-curl -H "x-family-code: YOUR_PASSCODE" "https://YOUR-APP.vercel.app/api/kroger-stores?zip=40067"
-```
-
-Copy the `id` of your usual store into `KROGER_LOCATION_ID`, then redeploy.
+After adding `KROGER_CLIENT_ID` and `KROGER_CLIENT_SECRET` and redeploying, open the app, scroll to **Your Kroger store**, enter your ZIP code and tap your store. (Setting `KROGER_LOCATION_ID` in Vercel still works and overrides the app setting.)
 
 ### 5. Add it to the phone
 
