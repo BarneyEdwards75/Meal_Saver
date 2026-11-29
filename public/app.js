@@ -360,9 +360,9 @@ function itemRow(it, i, done) {
   const checks = STORES.filter(s => priceOf(it, s) !== null).map(s => storeLink(s, it, short(s))).join('');
   return `<li class="it${done ? ' done' : ''}">
     <label class="tap"><input type="checkbox" data-n="${i}" ${done ? 'checked' : ''} aria-label="${esc(it.name)} in the cart">
-      <span class="txt"><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}</span>${hintText && !done ? `<span class="hint">${esc(hintText)}</span>` : ''}</span>
+      <span class="txt"><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}</span>${hintText && !done ? `<span class="hint">${esc(hintText)}</span>` : ''}${done ? '' : `<button type="button" class="linkish" data-more="${i}" aria-expanded="false" aria-controls="more-${i}">Check prices &amp; coupons</button>`}</span>
       <span class="pr">${money(p.price)}${it.live?.onSale ? '<span class="tag">Sale</span>' : ''}${p.live ? '' : '<span class="est">est.</span>'}</span></label>
-    <button type="button" class="more" data-more="${i}" aria-expanded="false" aria-controls="more-${i}" aria-label="More about ${esc(it.name)}">⋯</button>
+    <button type="button" class="more" data-more="${i}" aria-expanded="false" aria-controls="more-${i}" aria-label="Prices, coupons and more for ${esc(it.name)}">⋯</button>
     <div class="morebox hide" id="more-${i}">
       ${it.live ? `<p>Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ` · on sale, was ${money(it.live.regular)}` : ''}</p>` : ''}
       ${hint && hint.gap !== null ? `<p>Rough estimate at ${esc(hint.store)}: about ${money(hint.price)}. Check the real price before you go.</p>` : ''}
@@ -434,9 +434,12 @@ $('shopGroups').onchange = e => {
 $('shopGroups').onclick = e => {
   const more = e.target.closest('[data-more]');
   if (more) {
+    e.preventDefault(); // don't tick the item
     const box = $('more-' + more.dataset.more);
     const open = box.classList.toggle('hide') === false;
-    more.setAttribute('aria-expanded', String(open));
+    for (const b of document.querySelectorAll(`[data-more="${more.dataset.more}"]`)) b.setAttribute('aria-expanded', String(open));
+    const link = document.querySelector(`.linkish[data-more="${more.dataset.more}"]`);
+    if (link) link.innerHTML = open ? 'Hide prices &amp; coupons' : 'Check prices &amp; coupons';
     return;
   }
   const have = e.target.closest('[data-have]');
