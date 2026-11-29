@@ -76,6 +76,10 @@ function fakeClaude(body, res) {
   return reply(200, { model: req.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(goodList) }], usage: { output_tokens: 300 } });
 }
 
+// Like Kroger's real firewall: too many searches at once get an HTML "Access Denied" 403.
+let inflight = 0, maxInflight = 0, productCalls = 0, firewall = 'normal'; // 'normal' | 'once' | 'always'
+const accessDenied = res => { res.statusCode = 403; res.setHeader('Content-Type', 'text/html'); res.end('<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY><H1>Access Denied</H1>You don\'t have permission to access "http&#58;&#47;&#47;api&#46;kroger&#46;com&#47;v1&#47;products"</BODY></HTML>'); };
+
 before(async () => {
   fake = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -87,6 +91,14 @@ before(async () => {
     if (u.pathname === '/v1/products' && u.searchParams.get('filter.locationId') === 'BADSTORE') {
       res.statusCode = 400;
       return res.end(JSON.stringify({ errors: { reason: 'Field filter.locationId is invalid' } }));
+    }
+    if (u.pathname === '/v1/products') {
+      productCalls++;
+      inflight++; maxInflight = Math.max(maxInflight, inflight);
+      await new Promise(r => setTimeout(r, 15));
+      inflight--;
+      if (inflight >= 4 || firewall === 'always') return accessDenied(res);
+      if (firewall === 'once') { firewall = 'normal'; return accessDenied(res); }
     }
     if (u.pathname === '/v1/products') {
       // Like the real search: results depend on the term, may include a cheaper wrong product,
@@ -120,7 +132,7 @@ before(async () => {
   await fs.rm('data', { recursive: true, force: true });
 
   app = spawn(process.execPath, ['--import', './test/tmp/fake-fetch.mjs', 'server.js'], {
-    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', KROGER_LOCATION_ID: '', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
+    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
     stdio: 'pipe',
   });
   await new Promise(r => app.stdout.once('data', r));
@@ -373,4 +385,44 @@ test('home page loads the links script and the new cards', async () => {
   for (const id of ['savingsCard', 'couponCard', 'shopCoupons']) assert.match(html, new RegExp(`id="${id}"`));
   const js = await call('/links.js');
   assert.equal(js.status, 200);
+});
+
+// ---------------------------------------------------------------- Kroger firewall
+const useStore = id => call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: { id, name: 'Kroger ' + id } }) });
+
+test('Kroger searches go out a few at a time, never in a burst', () => {
+  assert.ok(maxInflight >= 1, 'some searches ran');
+  assert.ok(maxInflight <= 3, `at most 3 at once, saw ${maxInflight}`);
+});
+
+test('a Kroger block is retried once after a pause', async () => {
+  await useStore('STORE2'); // new store, so nothing is cached yet
+  firewall = 'once';
+  const d = await (await build('Tacos')).json();
+  assert.ok(d.items.filter(it => it.live).length >= 2, JSON.stringify(d.krogerStatus));
+  assert.equal(d.krogerStatus, null);
+});
+
+test('when Kroger keeps blocking, the list still builds with estimates and a plain message', async () => {
+  await useStore('STORE3');
+  firewall = 'always';
+  const before = productCalls;
+  const r = await build('Tacos');
+  const d = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(d.items.filter(it => it.live).length, 0);
+  assert.match(d.krogerStatus, /briefly limiting requests/);
+  assert.doesNotMatch(d.krogerStatus, /<HTML>|Access Denied/);
+  assert.ok(productCalls - before <= 6, `stops asking once blocked, made ${productCalls - before} calls`);
+  firewall = 'normal';
+  await new Promise(r => setTimeout(r, 350)); // pause ends
+  await useStore('01400943');
+});
+
+test('searches are remembered for the day', async () => {
+  await build('Tacos'); // warm
+  const before = productCalls;
+  const d = await (await build('Tacos')).json();
+  assert.ok(d.items.some(it => it.live));
+  assert.equal(productCalls, before, 'second build reuses the day\'s Kroger results');
 });
