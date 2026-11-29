@@ -1,0 +1,14 @@
+{
+  "name": "family-meal-saver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Type the week's meals, get one shopping list priced at Kroger, Walmart, Sam's Club and Publix.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/app.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

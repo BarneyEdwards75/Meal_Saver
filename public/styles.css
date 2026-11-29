@@ -1,0 +1,56 @@
+/* A grocery receipt: white paper, ink, tomato accent, leaf green for produce sections. */
+:root{color-scheme:light dark;--bg:#fff;--paper:#fff6f1;--ink:#1d1b16;--quiet:#6b645c;--rule:#eadfd6;--accent:#d9412a;--leaf:#2f7d4a;--bar:#f0e4da}
+@media(prefers-color-scheme:dark){:root{--bg:#14110f;--paper:#1f1a17;--ink:#f3eee9;--quiet:#b0a79e;--rule:#3a322c;--accent:#ff7a5c;--leaf:#6fd08f;--bar:#2d2520}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:max(env(safe-area-inset-top),clamp(20px,4vw,48px)) max(4vw,16px) calc(48px + env(safe-area-inset-bottom))}
+h1{font:700 clamp(30px,5vw,44px)/1.05 Outfit,sans-serif;margin:0 0 6px;text-wrap:balance}
+h2{font:700 22px/1.2 Outfit,sans-serif;margin:0 0 12px}
+.sub{color:var(--quiet);margin:0 0 24px}
+.card{background:var(--paper);border-radius:16px;padding:clamp(16px,3vw,24px);margin-bottom:20px}
+label{font-weight:600;display:block;margin-bottom:6px}
+textarea,input{width:100%;font:16px/1.5 Inter,sans-serif;padding:12px;border-radius:12px;border:1.5px solid var(--rule);background:var(--bg);color:var(--ink)}
+textarea{min-height:96px;resize:vertical}
+input{min-height:44px;padding:0 12px}
+textarea:focus,input:focus,button:focus-visible,select:focus{outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,select{font:600 16px Inter,sans-serif;min-height:44px;border-radius:12px;padding:0 16px;border:1.5px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button.go{background:var(--accent);border-color:var(--accent);color:#fff}
+button.link{border:0;background:none;color:var(--quiet);text-decoration:underline;font-weight:500}
+button:disabled{opacity:.55;cursor:default}
+.chip{min-height:36px;padding:0 12px;border-radius:999px;font-weight:500;font-size:15px}
+.chip .x{margin-left:8px;color:var(--quiet)}
+.step{display:flex;align-items:center;gap:8px}.step b{min-width:2ch;text-align:center;font-size:18px}
+.step button{width:44px;padding:0}
+.muted{color:var(--quiet);font-size:14px}
+.status{margin-top:12px;min-height:22px}
+.stores{display:grid;gap:10px}
+.store{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center}
+.store .track{background:var(--bar);border-radius:8px;height:30px;overflow:hidden}
+.store .fill{height:100%;background:var(--quiet);opacity:.45;border-radius:8px;transition:width .5s}
+.store.best .fill{background:var(--accent);opacity:1}
+.store .amt{text-align:right;font:700 18px Outfit,sans-serif;white-space:nowrap}
+.store.best .name::after{content:" cheapest";color:var(--accent);font-size:13px;font-weight:600}
+.missing{margin:-6px 0 0 8.2em}
+.plans{margin-top:16px;display:grid;gap:6px}
+.plan{display:flex;justify-content:space-between;gap:12px;border-top:1px dashed var(--rule);padding-top:8px}
+.plan b{white-space:nowrap}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:right;font-weight:600;color:var(--quiet);font-size:13px;padding:6px 8px;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td{padding:8px;border-top:1px solid var(--rule);text-align:right;white-space:nowrap;vertical-align:top}
+td:first-child{white-space:normal;min-width:11em}
+td.low{color:var(--accent);font-weight:700}
+.live{display:inline-block;font-size:11px;font-weight:600;color:var(--leaf);margin-left:4px}
+tr.have td{opacity:.4}tr.have td:first-child .nm{text-decoration:line-through}
+.cat td{border-top:0;padding-top:16px;font:700 15px Outfit,sans-serif;color:var(--leaf)}
+.item{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0}
+.item input{width:22px;height:22px;min-height:0;padding:0;margin-top:1px;accent-color:var(--leaf);flex:none}
+.amt-line{display:block;color:var(--quiet);font-size:13px}
+ul.tips{margin:0;padding-left:20px}ul.tips li{margin-bottom:6px}
+pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);border-radius:12px;padding:12px;font:14px/1.5 Inter,sans-serif;margin:12px 0 0}
+.hide{display:none!important}
+.note{font-size:13px;color:var(--quiet);margin-top:10px}
+@media(max-width:600px){.store{grid-template-columns:6.5em minmax(0,1fr) 5em}.missing{margin-left:7.2em}table{font-size:14px}}
+@media(prefers-reduced-motion:reduce){.store .fill{transition:none}}
