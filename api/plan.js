@@ -19,11 +19,15 @@ export default async function handler(req, res) {
     if (!meals.length) return res.status(400).json({ error: 'Type at least one meal.' });
     const servings = Math.min(20, Math.max(1, Number(body.servings) || 6));
 
-    if ((await bumpDailyCount()) > MAX_PER_DAY) {
+    // Storage problems shouldn't block building a list: skip the counter and saving if it fails.
+    let count = 0;
+    try { count = await bumpDailyCount(); } catch { /* no storage yet */ }
+    if (count > MAX_PER_DAY) {
       return res.status(429).json({ error: `Daily limit of ${MAX_PER_DAY} lists reached. Try again tomorrow.` });
     }
 
-    const pantry = (await get('pantry')) || [];
+    let pantry = [];
+    try { pantry = (await get('pantry')) || []; } catch { /* no storage yet */ }
     const recipes = await findRecipes(meals);
     const plan = await planWithClaude({ meals, servings, pantry, recipes, area: process.env.HOME_AREA || 'Louisville, Kentucky' });
 
@@ -47,7 +51,7 @@ export default async function handler(req, res) {
       liveKroger: krogerReady(),
       built: new Date().toISOString(),
     };
-    await set('latest', result);
+    try { await set('latest', result); } catch { /* no storage yet */ }
     res.status(200).json(result);
   } catch (e) {
     res.status(500).json({ error: e.message || 'Something went wrong.' });
