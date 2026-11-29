@@ -18,15 +18,40 @@ let krogerStore = null, krogerConfigured = false;
 let deals = null;
 let recipeBox = [], found = [];
 let settings = { weeklyBudget: 230 };
+let lastWeek = null;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': code, ...(opts.headers || {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.status = res.status; e.detail = data.detail || null; throw e; }
   return data;
 }
 const save = body => api('/api/data', { method: 'POST', body: JSON.stringify(body) }).catch(() => { $('status').textContent = 'Could not save. Check the connection.'; });
 const timers = {};
+// An error for the family, with the technical detail tucked away for Barney.
+const showError = (id, e) => {
+  $(id).innerHTML = esc(e.message || 'Something went wrong. Try again.') +
+    (e.detail ? ` <details class="info inline"><summary>Details</summary><span class="note">${esc(e.detail)}</span></details>` : '');
+};
+
+// "Removed. Undo" message. done() runs when it goes away without Undo.
+let toastTimer = null, toastUndo = null, toastDone = null;
+function finishToast() {
+  clearTimeout(toastTimer);
+  const d = toastDone; toastDone = toastUndo = null;
+  $('toast').classList.add('hide');
+  d?.();
+}
+function toast(text, { undo, done, ms = 6000 } = {}) {
+  finishToast();
+  $('toastText').textContent = text;
+  $('toastUndo').classList.toggle('hide', !undo);
+  toastUndo = undo || null; toastDone = done || null;
+  $('toast').classList.remove('hide');
+  toastTimer = setTimeout(finishToast, ms);
+}
+$('toastUndo').onclick = () => { clearTimeout(toastTimer); const u = toastUndo; toastDone = toastUndo = null; $('toast').classList.add('hide'); u?.(); };
+window.addEventListener('pagehide', finishToast);
 const saveSoon = (key, body, ms = 600) => { clearTimeout(timers[key]); timers[key] = setTimeout(() => save(body), ms); };
 
 // ---------------------------------------------------------------- tabs
@@ -38,6 +63,7 @@ function showTab(name) {
   }
   $('view-settings').classList.add('hide');
   local.set('fms-tab', name);
+  local.set('fms-welcomed', '1');
   if (name === 'shop') renderShop();
   syncWake();
   if (name === 'recipes') renderRecipes();
@@ -60,6 +86,7 @@ async function start() {
     week.recipes = week.recipes || {};
     recipeBox = d.recipes || [];
     settings = d.settings || settings;
+    lastWeek = d.lastWeek || null;
     shop = d.shop || shop;
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     renderDays(); renderFavs(); renderPantry(); renderKroger();
@@ -69,7 +96,19 @@ async function start() {
       render();
       $('status').textContent = 'Showing the last list built.';
     }
-    showTab(local.get('fms-tab') || 'plan');
+    $('famServ').textContent = week.servings || 6;
+    // A recipe shared to the app from another app (Share > Meal Saver) or a link like /?url=...
+    const shared = sharedLink();
+    if (shared) {
+      history.replaceState(null, '', '/');
+      showTab('recipes');
+      $('recipeFind').value = shared;
+      findRecipe(shared);
+    } else if (!krogerStore && !plan && !hasMeals(week) && local.get('fms-welcomed') !== '1') {
+      openSettings(true); // first time: a short setup
+    } else {
+      showTab(local.get('fms-tab') || 'plan');
+    }
   } catch (e) {
     showLogin(e.status === 401 ? (code ? 'That passcode did not work.' : '') : 'Could not reach the server. Try again in a moment.');
   }
@@ -82,9 +121,46 @@ const boxRecipe = id => recipeBox.find(r => r.id === id) || null;
 function renderDays() {
   $('days').innerHTML = DAYS.map(([k, label]) => {
     const r = boxRecipe(week.recipes?.[k]);
-    return `<label class="day${r?.image ? ' has-pic' : ''}"><span>${label}</span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ''}Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span></label>`;
+    const today = k === todayKey();
+    return `<label class="day${today ? ' today' : ''}"><span class="dname">${label}${today ? '<small>Today</small>' : ''}</span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ''}Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span><button type="button" class="pick" data-pick="${k}" aria-label="Choose a dinner for ${label}">${PICK_ICON}</button></label>`;
   }).join('');
+  renderRepeat();
 }
+const PICK_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const todayKey = () => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()];
+const hasMeals = w => Boolean(w && Object.values(w.days || {}).some(v => String(v || '').trim()));
+function renderRepeat() { $('repeatWeek').classList.toggle('hide', !(hasMeals(lastWeek) && !hasMeals(week))); }
+
+// ---- the day sheet: pick a dinner from the recipe box, favorites or this week's sale meals
+let pickDay = null;
+function openPick(k) {
+  pickDay = k;
+  const label = DAYS.find(([d]) => d === k)[1];
+  $('pick-h').textContent = `Dinner for ${label}`;
+  const sec = (title, html) => (html ? `<h3 class="sub-h">${title}</h3>${html}` : '');
+  const box = recipeBox.length
+    ? `<div class="pick-list">${recipeBox.map(r => `<button type="button" data-pr="${esc(r.id)}">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : '<span class="nopic" aria-hidden="true"></span>'}<span>${esc(r.title)}${r.servings ? `<small>Serves ${r.servings}</small>` : ''}</span></button>`).join('')}</div>`
+    : '<p class="muted">Recipes you save on the Recipes tab show up here.</p>';
+  const fav = favs.length ? `<div class="row">${favs.map((f, i) => `<button type="button" class="chip" data-pf="${i}">${esc(f)}</button>`).join('')}</div>` : '';
+  const deal = deals?.meals?.length ? `<div class="row">${deals.meals.map((m, i) => `<button type="button" class="chip" data-pd="${i}">${esc(m.name)}</button>`).join('')}</div>` : '';
+  $('pickBody').innerHTML = sec('From your recipe box', box) + sec('Favorites', fav) + sec('From this week\'s sales', deal) +
+    (week.days[k] ? `<p style="margin-top:16px"><button type="button" class="link" data-pclear="1">Clear ${label}</button></p>` : '');
+  $('pickSheet').showModal();
+}
+$('days').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); openPick(b.dataset.pick); } });
+$('pickClose').onclick = () => $('pickSheet').close();
+$('pickSheet').onclick = e => { if (e.target === $('pickSheet')) $('pickSheet').close(); };
+$('pickBody').onclick = e => {
+  const k = pickDay, label = DAYS.find(([d]) => d === k)[1];
+  const r = e.target.closest('[data-pr]'), f = e.target.closest('[data-pf]'), d = e.target.closest('[data-pd]'), c = e.target.closest('[data-pclear]');
+  if (r) { const rec = boxRecipe(r.dataset.pr); addMealToWeek(rec.title, k, rec.id); }
+  else if (f) addMealToWeek(favs[+f.dataset.pf], k);
+  else if (d) addMealToWeek(deals.meals[+d.dataset.pd].name, k);
+  else if (c) { week.days[k] = ''; delete week.recipes[k]; renderDays(); save({ week }); }
+  else return;
+  $('pickSheet').close();
+  $('status').textContent = c ? `${label} cleared.` : `Added to ${label}.`;
+};
 $('days').addEventListener('input', e => {
   const k = e.target.dataset.day; if (!k) return;
   week.days[k] = e.target.value;
@@ -109,19 +185,25 @@ function addMealToWeek(meal, dayKey, recipeId = null) {
   renderDays(); save({ week });
   return DAYS.find(([d]) => d === k)[1];
 }
-const setServ = n => { week.servings = Math.min(20, Math.max(1, n)); $('serv').textContent = week.servings; saveSoon('week', { week }); };
+const setServ = n => { week.servings = Math.min(20, Math.max(1, n)); $('serv').textContent = week.servings; $('famServ').textContent = week.servings; saveSoon('week', { week }); };
+$('famMinus').onclick = () => setServ((week.servings || 6) - 1);
+$('famPlus').onclick = () => setServ((week.servings || 6) + 1);
 $('minus').onclick = () => setServ((week.servings || 6) - 1);
 $('plus').onclick = () => setServ((week.servings || 6) + 1);
 $('newWeek').onclick = () => {
-  if ($('newWeek').dataset.confirm !== '1') {
-    $('newWeek').dataset.confirm = '1'; $('newWeek').textContent = 'Tap again to clear all seven days';
-    setTimeout(() => { $('newWeek').dataset.confirm = ''; $('newWeek').textContent = 'Start a new week'; }, 4000);
-    return;
-  }
+  if (!hasMeals(week)) { $('status').textContent = 'The week is already empty.'; return; }
+  const before = { week: structuredClone(week), lastWeek };
+  lastWeek = structuredClone(week);
   week = { days: {}, recipes: {}, servings: week.servings || 6 };
-  $('newWeek').dataset.confirm = ''; $('newWeek').textContent = 'Start a new week';
+  renderDays(); save({ week, lastWeek });
+  $('status').textContent = '';
+  toast('New week started. Last week is saved.', { undo: () => { week = before.week; lastWeek = before.lastWeek; renderDays(); save({ week, lastWeek }); } });
+};
+$('repeatWeek').onclick = () => {
+  week = { ...structuredClone(lastWeek), servings: week.servings || lastWeek.servings || 6 };
+  week.recipes = week.recipes || {};
   renderDays(); save({ week });
-  $('status').textContent = 'New week started. Your last shopping list stays on the Shop tab until you build a new one.';
+  toast('Last week\'s dinners are back.', { undo: () => { week = { days: {}, recipes: {}, servings: week.servings }; renderDays(); save({ week }); } });
 };
 
 // ---------------------------------------------------------------- favorites
@@ -132,7 +214,12 @@ function renderFavs() {
 }
 $('favs').onclick = e => {
   const del = e.target.closest('[data-del]');
-  if (del) { favs.splice(+del.dataset.del, 1); renderFavs(); save({ favorites: favs }); return; }
+  if (del) {
+    const i = +del.dataset.del, [gone] = favs.splice(i, 1);
+    renderFavs(); save({ favorites: favs });
+    toast(`Removed "${gone}" from favorites.`, { undo: () => { favs.splice(i, 0, gone); renderFavs(); save({ favorites: favs }); } });
+    return;
+  }
   const b = e.target.closest('[data-i]'); if (!b) return;
   const day = addMealToWeek(favs[+b.dataset.i]);
   $('status').textContent = day ? `Added to ${day}.` : 'Every day already has a meal. Clear one first.';
@@ -251,7 +338,8 @@ function render() {
     + (have ? ` ${have} item${have === 1 ? '' : 's'} you already have ${have === 1 ? 'isn\'t' : 'aren\'t'} counted.` : '');
   $('openList').textContent = `Open shopping list · ${n.count} item${n.count === 1 ? '' : 's'}`;
   const used = (plan.recipes || []).filter(r => r.title);
-  $('recipeNote').textContent = used.length ? 'Recipes used: ' + used.map(r => `${r.meal} (${r.chosen ? 'your saved recipe: ' : ''}${r.title}, ${r.source})`).join('; ') + '.' : '';
+  $('recipeNote').textContent = used.map(r => `${r.meal}: ${r.chosen ? 'your saved recipe, ' : ''}${r.title} (${r.source})`).join('; ') + '.';
+  $('recipeInfo').classList.toggle('hide', !used.length);
   $('results').classList.remove('hide');
   renderShop();
 }
@@ -309,6 +397,19 @@ function renderShop() {
   $('cartOf').textContent = `of ${money(n.total)}` + (weeklyBudget() ? ` · budget ${money(weeklyBudget())}` : '');
   $('progressBar').style.width = n.count ? `${((cartItems.length / n.count) * 100).toFixed(0)}%` : '0%';
   $('progressText').textContent = n.count ? `${cartItems.length} of ${n.count} items in the cart` : 'Nothing left to buy.';
+  const finished = n.count > 0 && cartItems.length === n.count;
+  const justFinished = finished && $('doneCard').classList.contains('hide');
+  $('doneCard').classList.toggle('hide', !finished);
+  if (justFinished && !$('view-shop').classList.contains('hide')) {
+    requestAnimationFrame(() => $('doneCard').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  }
+  if (finished) {
+    const b = weeklyBudget();
+    $('doneText').textContent = [
+      n.sale ? `Kroger sales saved you ${money(n.sale)} this week.` : '',
+      b ? (n.total <= b ? `About ${money(n.total)}, ${money(b - n.total)} under your ${money(b)} budget.` : `About ${money(n.total)}, ${money(n.total - b)} over your ${money(b)} budget.`) : `About ${money(n.total)} in all.`,
+    ].filter(Boolean).join(' ');
+  }
 
   const compare = FMS.worthComparing(active(), STORES, priceOf);
   $('compareBox').classList.toggle('hide', !compare.length);
@@ -340,8 +441,10 @@ $('shopGroups').onclick = e => {
   }
   const have = e.target.closest('[data-have]');
   if (have) {
-    shop.skip = [...new Set([...shop.skip, nameAt(have.dataset.have)])];
+    const name = nameAt(have.dataset.have);
+    shop.skip = [...new Set([...shop.skip, name])];
     render(); saveSoon('shop', { shop }, 400);
+    toast(`${name} moved to Already have.`, { undo: () => { shop.skip = shop.skip.filter(n => n !== name); render(); saveSoon('shop', { shop }, 400); } });
   }
 };
 $('haveList').onclick = e => {
@@ -379,15 +482,30 @@ $('wake').onchange = () => { local.set('fms-wake', $('wake').checked ? '1' : '0'
 document.addEventListener('visibilitychange', syncWake);
 
 // ---------------------------------------------------------------- settings
-function openSettings() {
+// welcome: the first-time setup (numbered steps and a Start planning button).
+function openSettings(welcome = false) {
   for (const t of TABS) { $('tab-' + t).setAttribute('aria-selected', 'false'); $('view-' + t).classList.add('hide'); }
   $('view-settings').classList.remove('hide');
+  $('view-settings').classList.toggle('welcome', welcome);
+  $('set-h').textContent = welcome ? 'Welcome to Meal Saver' : 'Settings';
+  $('setSub').textContent = welcome ? 'A few quick things and you\'re ready to plan your first week. You can change these any time with the gear on the Plan tab.' : 'These apply to every list.';
+  for (const n of document.querySelectorAll('#view-settings .num')) n.classList.toggle('hide', !welcome);
+  $('startPlanning').classList.toggle('hide', !welcome);
+  $('closeSettings').parentElement.classList.toggle('hide', welcome);
+  $('famServ').textContent = week.servings || 6;
   $('budgetIn').value = weeklyBudget() || '';
   $('budgetStatus').textContent = '';
   syncWake(); window.scrollTo(0, 0);
 }
-$('openSettings').onclick = openSettings;
+$('openSettings').onclick = () => openSettings(false);
 $('closeSettings').onclick = () => showTab('plan');
+$('startPlanning').onclick = () => { local.set('fms-welcomed', '1'); showTab('plan'); $('days').querySelector('input')?.focus(); };
+// The first link in what was shared (some apps put it in the text).
+function sharedLink() {
+  const q = new URLSearchParams(location.search);
+  const all = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
+  return (all.match(/https?:\/\/[^\s]+/) || [])[0] || null;
+}
 $('budgetSave').onclick = () => {
   const v = Math.round(Number($('budgetIn').value) || 0);
   if (v < 0 || v > 5000) { $('budgetStatus').textContent = 'Enter an amount between $0 and $5,000.'; return; }
@@ -399,21 +517,46 @@ $('budgetSave').onclick = () => {
 $('budgetIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('budgetSave').click(); } });
 
 // ---------------------------------------------------------------- build
+// Shows the steps while the list is built (it takes 20 to 60 seconds). Returns stop(ok).
+function startSteps() {
+  const li = [...$('buildSteps').children], t0 = Date.now();
+  li.forEach(x => { x.className = ''; });
+  li[0].className = 'now';
+  $('buildSteps').classList.remove('hide');
+  const tick = () => {
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (sec >= 4 && li[0].className === 'now') { li[0].className = 'done'; li[1].className = 'now'; }
+    $('status').textContent = `Working on it: ${sec} second${sec === 1 ? '' : 's'} so far. This usually takes 20 to 60 seconds.`;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  let stopped = false;
+  return okDone => {
+    if (stopped) return; stopped = true;
+    clearInterval(timer);
+    if (okDone) { li.forEach(x => { x.className = 'done'; }); setTimeout(() => $('buildSteps').classList.add('hide'), 1500); }
+    else $('buildSteps').classList.add('hide');
+  };
+}
 $('build').onclick = async () => {
   const meals = plannedEntries();
   if (!meals.length) { $('status').textContent = 'Add a meal to at least one day first.'; return; }
   $('build').disabled = true;
-  $('status').textContent = `Finding recipes and pricing ${meals.length} meal${meals.length > 1 ? 's' : ''} at four stores. This takes about 20 to 60 seconds.`;
+  const stop = startSteps();
+  let ok = false;
   try {
     plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({ meals, servings: week.servings || 6 }) });
+    ok = true; stop(true);
     shop = { built: plan.built, checked: [], skip: [] };
     render();
     $('status').textContent = `List ready: ${plan.items.length} items. Open the Shop tab when you're at the store.`;
     $('results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   } catch (e) {
+    stop(false);
     if (e.status === 401) return showLogin('Please enter the passcode again.');
-    $('status').textContent = e.message || 'Something went wrong. Try again.';
+    showError('status', e);
   } finally {
+    if (!ok) stop(false);
     $('build').disabled = false;
   }
 };
@@ -448,37 +591,41 @@ async function saveRecipe(body, statusId) {
   const d = await api('/api/recipes', { method: 'POST', body: JSON.stringify(body) });
   recipeBox = d.box; renderRecipes(); renderDays();
   $('boxStatus').textContent = '';
-  $(statusId).textContent = `Saved "${d.recipe.title}"${d.recipe.servings ? ` (serves ${d.recipe.servings})` : ''} to your recipe box. Pick a day for it below.`;
+  $(statusId).textContent = `Saved "${d.recipe.title}"${d.recipe.servings ? ` (serves ${d.recipe.servings})` : ''} to your recipe box. Pick a day for it there.`;
   return d.recipe;
 }
-const failed = (e, id) => { if (e.status === 401) return showLogin('Please enter the passcode again.'); $(id).textContent = e.message || 'Something went wrong. Try again.'; };
-$('importRecipe').onclick = async () => {
-  const url = $('recipeUrl').value.trim();
-  if (!url) { $('importStatus').textContent = 'Paste a recipe link first.'; return; }
-  $('importRecipe').disabled = true; $('importStatus').textContent = 'Reading the recipe…';
-  try { await saveRecipe({ url }, 'importStatus'); $('recipeUrl').value = ''; }
-  catch (e) { failed(e, 'importStatus'); }
-  finally { $('importRecipe').disabled = false; }
-};
-$('recipeUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('importRecipe').click(); } });
-$('searchRecipes').onclick = async () => {
-  const q = $('recipeQuery').value.trim();
-  if (!q) { $('searchStatus').textContent = 'Type what you\'d like to cook.'; return; }
-  $('searchRecipes').disabled = true; $('searchStatus').textContent = 'Searching…';
+const failed = (e, id) => { if (e.status === 401) return showLogin('Please enter the passcode again.'); showError(id, e); };
+// One box: a link imports that recipe, anything else searches.
+const looksLikeLink = v => /^https?:\/\//i.test(v) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(v);
+async function findRecipe(v) {
+  $('recipeGo').disabled = true;
   try {
-    const d = await api('/api/recipes?q=' + encodeURIComponent(q));
-    found = d.results || [];
-    $('searchStatus').textContent = (d.note ? d.note + ' ' : '') + (found.length ? `${found.length} recipe${found.length > 1 ? 's' : ''} found${d.source ? ` on ${d.source}` : ''}. Save the ones you like.` : 'No recipes found. Try a simpler word, or import one from a recipe site above.');
-    renderRecipes();
-  } catch (e) { failed(e, 'searchStatus'); }
-  finally { $('searchRecipes').disabled = false; }
+    if (looksLikeLink(v)) {
+      $('findStatus').textContent = 'Reading the recipe…';
+      found = []; renderRecipes();
+      await saveRecipe({ url: /^https?:/i.test(v) ? v : 'https://' + v }, 'findStatus');
+      $('recipeFind').value = '';
+    } else {
+      $('findStatus').textContent = 'Searching…';
+      const d = await api('/api/recipes?q=' + encodeURIComponent(v));
+      found = d.results || [];
+      $('findStatus').textContent = (d.note ? d.note + ' ' : '') + (found.length ? `${found.length} recipe${found.length > 1 ? 's' : ''} found${d.source ? ` on ${d.source}` : ''}. Save the ones you like.` : 'No recipes found. Try a simpler word, or paste a link from a recipe site.');
+      renderRecipes();
+    }
+  } catch (e) { failed(e, 'findStatus'); }
+  finally { $('recipeGo').disabled = false; }
+}
+$('recipeGo').onclick = () => {
+  const v = $('recipeFind').value.trim();
+  if (!v) { $('findStatus').textContent = 'Paste a recipe link, or type what you\'d like to cook.'; return; }
+  findRecipe(v);
 };
-$('recipeQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('searchRecipes').click(); } });
+$('recipeFind').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('recipeGo').click(); } });
 $('found').onclick = async e => {
   const b = e.target.closest('[data-rsave]'); if (!b || b.textContent === 'Saved') return;
   b.disabled = true;
-  try { await saveRecipe({ recipe: found[+b.dataset.rsave] }, 'searchStatus'); }
-  catch (err) { failed(err, 'searchStatus'); b.disabled = false; }
+  try { await saveRecipe({ recipe: found[+b.dataset.rsave] }, 'findStatus'); }
+  catch (err) { failed(err, 'findStatus'); b.disabled = false; }
 };
 $('typeForm').onsubmit = async e => {
   e.preventDefault();
@@ -498,13 +645,14 @@ $('box').onclick = async e => {
   }
   const del = e.target.closest('[data-rdel]');
   if (del) {
-    if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = 'Tap again to remove'; setTimeout(() => { del.dataset.confirm = ''; del.textContent = 'Remove'; }, 4000); return; }
-    try {
-      recipeBox = (await api('/api/recipes?id=' + encodeURIComponent(del.dataset.rdel), { method: 'DELETE' })).box;
-      for (const id of ['importStatus', 'searchStatus', 'typeStatus']) $(id).textContent = '';
-      $('boxStatus').textContent = 'Recipe removed.';
-      renderRecipes(); renderDays();
-    } catch (err) { failed(err, 'boxStatus'); }
+    const i = recipeBox.findIndex(r => r.id === del.dataset.rdel), gone = recipeBox[i];
+    recipeBox.splice(i, 1); renderRecipes(); renderDays();
+    $('boxStatus').textContent = '';
+    // Removed for real when the message goes away, unless Undo is tapped.
+    toast(`Removed "${gone.title}".`, {
+      undo: () => { recipeBox.splice(i, 0, gone); renderRecipes(); renderDays(); },
+      done: () => api('/api/recipes?id=' + encodeURIComponent(gone.id), { method: 'DELETE' }).then(d => { recipeBox = d.box; renderRecipes(); renderDays(); }).catch(err => failed(err, 'boxStatus')),
+    });
   }
 };
 
@@ -514,7 +662,9 @@ function renderDeals() {
   $('refreshDeals').classList.toggle('hide', !deals.sales?.length);
   $('dealMeals').innerHTML = (deals.meals || []).map((m, i) => `
     <section class="card meal">
+      ${m.image ? `<img class="meal-pic" src="${esc(m.image)}" alt="" loading="lazy">` : ''}
       <h2>${esc(m.name)}</h2>
+      ${m.saving > 0 ? `<p class="saveline" style="margin:-4px 0 8px">About ${money(m.saving)} off with this week's sales</p>` : ''}
       <p style="margin:0 0 8px">${esc(m.description)}</p>
       <p class="amt-line"><b class="save">On sale:</b> ${esc(m.saleItems.join(', '))}</p>
       ${m.otherIngredients.length ? `<p class="amt-line">Also needs: ${esc(m.otherIngredients.join(', '))}</p>` : ''}
@@ -536,7 +686,7 @@ async function loadDeals(refresh) {
     $('dealStatus').textContent = deals.note || `${n} meal idea${n === 1 ? '' : 's'} from ${k} item${k === 1 ? '' : 's'} on sale${deals.cached ? ' (checked earlier today)' : ''}.`;
   } catch (e) {
     if (e.status === 401) return showLogin('Please enter the passcode again.');
-    $('dealStatus').textContent = e.message || 'Something went wrong. Try again.';
+    showError('dealStatus', e);
   } finally {
     $('findDeals').disabled = false; $('refreshDeals').disabled = false;
   }

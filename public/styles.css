@@ -50,15 +50,23 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .note{font-size:13px;color:var(--quiet);margin-top:10px}
 
 /* Tabs */
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:var(--bg);padding:max(env(safe-area-inset-top),8px) 0 10px;margin-bottom:12px}
-.tabs button{border-radius:999px;font:600 16px Inter,sans-serif}
-.tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+/* Bottom tab bar, where thumbs reach */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--rule);padding:6px max(env(safe-area-inset-left),8px) max(env(safe-area-inset-bottom),6px) max(env(safe-area-inset-right),8px)}
+.tabs button{border:0;background:none;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:600 12px Inter,sans-serif;color:var(--quiet);border-radius:12px;padding:4px 0}
+.tabs button svg{transition:transform .15s}
+.tabs button[aria-selected="true"]{color:var(--accent)}
+.tabs button[aria-selected="true"] svg{transform:translateY(-1px);stroke-width:2.4}
+#app{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+@media(min-width:900px){.tabs{left:50%;right:auto;transform:translateX(-50%);width:min(860px,100%);border:1px solid var(--rule);border-bottom:0;border-radius:16px 16px 0 0}}
 
 /* Week planner */
 .days{display:grid;gap:8px}
-.day{display:grid;grid-template-columns:6.5em minmax(0,1fr);align-items:center;gap:10px;margin:0;font-weight:600}
+.day{display:grid;grid-template-columns:6.5em minmax(0,1fr) 44px;align-items:center;gap:8px;margin:0;font-weight:600}
+.day .dname small{display:block;font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
+.day.today input{border-color:color-mix(in srgb,var(--accent) 55%,var(--rule))}
+.day .pick{width:44px;padding:0;display:grid;place-items:center;border-radius:12px;color:var(--quiet)}
 .day input{font-weight:400}
-@media(max-width:600px){.day{grid-template-columns:5.5em minmax(0,1fr)}}
+@media(max-width:600px){.day{grid-template-columns:5.5em minmax(0,1fr) 44px}}
 
 /* Estimate labels */
 .est{display:inline-block;font-size:11px;font-weight:600;color:var(--quiet);margin-left:4px}
@@ -97,7 +105,6 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .coupons.small a{padding:7px 12px;font-size:13px}
 .sub-h{font-size:16px;margin:18px 0 10px}
 /* recipes */
-@media(max-width:420px){.tabs button{font-size:14px;padding-left:4px;padding-right:4px}}
 .recipes{list-style:none;margin:10px 0 0;padding:0}
 .recipe{padding:12px 0;border-top:1px solid var(--rule)}
 .recipe:first-child{border-top:0}
@@ -126,7 +133,7 @@ button.wide{width:100%;margin-top:14px;min-height:52px;font-size:17px}
 .money-in{display:flex;align-items:center;gap:6px;font:600 18px Inter,sans-serif;flex:0 1 10em}
 
 /* cart bar sticks under the tabs while shopping */
-.cartbar{position:sticky;top:64px;z-index:4;box-shadow:0 6px 16px -12px rgba(0,0,0,.35)}
+.cartbar{position:sticky;top:max(env(safe-area-inset-top),8px);z-index:4;box-shadow:0 6px 16px -12px rgba(0,0,0,.35)}
 .cartline{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .cartline b{font:700 24px Outfit,sans-serif}
 .cartbar .progress{margin-top:10px}
@@ -170,3 +177,52 @@ details.before .sub-h:first-child{margin-top:14px}
 .recipe .pic{grid-row:1 / span 4;width:72px;height:72px;object-fit:cover;border-radius:12px;background:var(--bar)}
 .linked img{width:28px;height:28px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px}
 @media(prefers-reduced-motion:reduce){.budget .bar div,details.card > summary::after{transition:none}}
+
+/* ---- Polish round ---- */
+/* build steps */
+.steps{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.steps li{display:flex;align-items:center;gap:10px;color:var(--quiet)}
+.steps li::before{content:"";width:18px;height:18px;border-radius:50%;border:2px solid var(--rule);flex:none;box-sizing:border-box}
+.steps li.now{color:var(--ink);font-weight:600}
+.steps li.now::before{border-color:var(--accent);border-top-color:transparent;animation:spin .9s linear infinite}
+.steps li.done{color:var(--leaf)}
+.steps li.done::before{border-color:var(--leaf);background:var(--leaf) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5'%3E%3Cpath d='M5 12l5 5L19 7'/%3E%3C/svg%3E") center/12px no-repeat}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* undo message */
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;display:flex;align-items:center;gap:14px;width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 10px 10px 16px;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);font-size:15px}
+.toast button.link{color:var(--bg);font-weight:700;min-height:40px;text-decoration:none;padding:0 10px}
+
+/* bottom sheet for choosing a dinner */
+dialog.sheet{border:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));margin:auto auto 0;width:min(640px,100%);max-height:85vh;border-radius:20px 20px 0 0;background:var(--bg);color:var(--ink);overflow:auto}
+dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sheet-head h2{margin:0}
+.pick-list{display:grid;gap:8px}
+.pick-list button{display:flex;align-items:center;gap:12px;text-align:left;padding:8px 12px 8px 8px;height:auto;min-height:56px;font-weight:600}
+.pick-list img,.pick-list .nopic{width:44px;height:44px;border-radius:10px;object-fit:cover;flex:none;background:var(--bar)}
+.pick-list small{display:block;font-weight:400;color:var(--quiet);font-size:13px}
+
+/* tucked-away fine print */
+details.info{margin-top:10px}
+details.info > summary{cursor:pointer;color:var(--quiet);font-size:13px;font-weight:600;list-style:none;display:inline-flex;align-items:center;gap:6px}
+details.info > summary::-webkit-details-marker{display:none}
+details.info > summary::before{content:"i";display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;font:700 11px Georgia,serif}
+details.info .note{margin-top:6px}
+details.info.inline{display:inline-block;margin:0 0 0 6px}
+
+/* everything in the cart */
+.done-card{text-align:center;border:2px solid var(--leaf)}
+.done-big{font:700 24px Outfit,sans-serif;color:var(--leaf);margin:0 0 6px}
+.done-card p:last-child{margin:0}
+.done-card:not(.hide){animation:pop .45s ease-out}
+@keyframes pop{0%{transform:scale(.94);opacity:0}100%{transform:none;opacity:1}}
+
+/* deal photos */
+.meal-pic{display:block;width:calc(100% + 2*clamp(16px,3vw,24px));max-width:none;height:160px;object-fit:cover;margin:calc(-1*clamp(16px,3vw,24px)) calc(-1*clamp(16px,3vw,24px)) 14px;border-radius:16px 16px 0 0;background:var(--bar)}
+
+/* first-time setup */
+.num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font:700 15px Inter,sans-serif;margin-right:10px;vertical-align:2px}
+#view-settings.welcome #bud-h + p{display:block}
+
+@media(prefers-reduced-motion:reduce){.steps li.now::before{animation:none;border-top-color:var(--accent)}.done-card:not(.hide){animation:none}.tabs button svg{transition:none}}

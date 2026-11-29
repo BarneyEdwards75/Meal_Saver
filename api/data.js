@@ -1,5 +1,5 @@
-// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes, settings }
-// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop?, settings? }  (only the keys sent are saved)
+// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes, settings, lastWeek }
+// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop?, settings?, lastWeek? }  (only the keys sent are saved)
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { get, set, DEFAULT_PANTRY } from '../lib/store.js';
 import { krogerConfigured } from '../lib/kroger.js';
@@ -41,6 +41,7 @@ export default async function handler(req, res) {
         shop: (await get('shop')) || cleanShop({}),
         recipes: (await get('recipes')) || [],
         settings: (await get('settings')) || DEFAULT_SETTINGS,
+        lastWeek: await get('lastWeek'),
       });
     }
     if (req.method === 'POST') {
@@ -51,6 +52,7 @@ export default async function handler(req, res) {
       if ('week' in body) await set('week', cleanWeek(body.week));
       if ('shop' in body) await set('shop', cleanShop(body.shop));
       if ('settings' in body) await set('settings', cleanSettings(body.settings));
+      if ('lastWeek' in body) await set('lastWeek', body.lastWeek ? cleanWeek(body.lastWeek) : null);
       return res.status(200).json({ ok: true });
     }
     res.status(405).json({ error: 'Use GET or POST.' });

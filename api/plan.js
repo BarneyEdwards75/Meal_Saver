@@ -8,6 +8,7 @@ import { loadBox } from './recipes.js';
 import { planWithClaude, STORES } from '../lib/claude.js';
 import { krogerConfigured, krogerPrice } from '../lib/kroger.js';
 import { get, set, bumpDailyCount, DEFAULT_PANTRY } from '../lib/store.js';
+import { forFamily } from '../lib/errors.js';
 
 const MAX_PER_DAY = Number(process.env.MAX_PLANS_PER_DAY || 20);
 
@@ -123,8 +124,6 @@ export default async function handler(req, res) {
     res.status(200).json(result);
   } catch (e) {
     console.error('plan failed:', e.stack || e);
-    const line = (e.stack || '').split('\n').find(l => /\/(lib|api)\//.test(l)) || '';
-    const where = (line.match(/(?:lib|api)\/[\w-]+\.js:\d+/) || [])[0];
-    res.status(500).json({ error: (e.message || 'Something went wrong.') + (where ? ` [${where}]` : '') });
+    res.status(500).json(forFamily(e, 'building the list'));
   }
 }

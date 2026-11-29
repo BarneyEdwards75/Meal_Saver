@@ -150,7 +150,7 @@ before(async () => {
     }
     if (req.headers.host?.startsWith('localhost') && u.pathname.startsWith('/r/')) return fakeRecipeSite(u, res);
     if (u.pathname.startsWith('/recipes/')) return fakeSpoonacular(u, res);
-    if (u.pathname.includes('search.php')) return res.end(JSON.stringify({ meals: [{ strMeal: 'Beef Tacos', strIngredient1: 'Ground beef', strMeasure1: '1 lb' }] }));
+    if (u.pathname.includes('search.php')) return res.end(JSON.stringify({ meals: [{ strMeal: 'Beef Tacos', strMealThumb: 'https://www.themealdb.com/images/tacos.jpg', strIngredient1: 'Ground beef', strMeasure1: '1 lb' }] }));
     res.statusCode = 404; res.end('{}');
   }).listen(FAKE_PORT);
 
@@ -169,7 +169,7 @@ before(async () => {
   await fs.rm('data', { recursive: true, force: true });
 
   app = spawn(process.execPath, ['--import', './test/tmp/fake-fetch.mjs', 'server.js'], {
-    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
+    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', PHOTO_GAP_MS: '0', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
     stdio: 'pipe',
   });
   await new Promise(r => app.stdout.once('data', r));
@@ -315,6 +315,8 @@ test('meals from deals use real Kroger sale items and are saved for the day', as
   assert.ok(d.sales.some(s => s.product === 'Kroger® Boneless Skinless Chicken Breasts' && s.price === 6.99));
   assert.ok(d.sales.every(s => s.price < s.regular), 'only items actually on sale');
   assert.deepEqual(d.meals.map(m => m.name), ['Chicken fajitas'], 'meals that use no real sale item are dropped');
+  assert.equal(d.meals[0].saving, 3, 'saving comes from Kroger\'s own sale and regular prices');
+  assert.match(d.meals[0].image, /^https:\/\//, 'each meal gets a photo when one is found');
   assert.equal(claudeCalls.length, before + 1);
   d = await (await call('/api/deals', { method: 'POST', body: '{}' })).json();
   assert.equal(d.cached, true);
@@ -345,7 +347,7 @@ test('a too-long list explains itself and is not retried', async () => {
   const r = await build('Toolong feast');
   const d = await r.json();
   assert.equal(r.status, 500);
-  assert.match(d.error, /Try fewer meals/);
+  assert.match(d.error, /fewer days/);
   assert.equal(claudeCalls.length, before + 1);
 });
 
@@ -594,4 +596,38 @@ test('when Spoonacular is out of daily points, search says so and uses the free 
   const d = await (await recipesApi('?q=limit')).json();
   assert.equal(d.source, 'TheMealDB');
   assert.match(d.note, /free daily limit is used up.*free recipe database instead/);
+});
+
+// ---------------------------------------------------------------- polish round
+import { forFamily } from '../lib/errors.js';
+
+test('errors are worded for the family, with details kept separately', () => {
+  const busy = forFamily(new Error('Claude request failed (529): {"type":"overloaded_error"}'), 'building the list');
+  assert.equal(busy.error, 'Claude is busy right now. Please try again in a minute.');
+  assert.match(busy.detail, /529/);
+  const odd = forFamily(new TypeError('Cannot read properties of undefined'), 'building the list');
+  assert.equal(odd.error, 'Something went wrong with building the list. Please try again.');
+  assert.match(odd.detail, /Cannot read properties/);
+  const nice = Object.assign(new Error('That was too many meals to write up at once.'), { friendly: true });
+  assert.deepEqual(forFamily(nice), { error: 'That was too many meals to write up at once.', detail: null });
+  assert.match(forFamily(new Error('The server has no ANTHROPIC_API_KEY set yet.')).error, /ANTHROPIC_API_KEY/);
+});
+
+test('a failed list build shows a plain message, not code locations', async () => {
+  const r = await build('Toolong');
+  const d = await r.json();
+  assert.doesNotMatch(d.error, /\[(lib|api)\//);
+});
+
+test('last week is kept when a new week starts', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ lastWeek: { days: { Mon: 'Tacos', Fri: 'Pizza' }, recipes: {}, servings: 6 }, week: { days: {}, servings: 6 } }) });
+  const d = await (await call('/api/data')).json();
+  assert.equal(d.lastWeek.days.Mon, 'Tacos');
+  assert.equal(d.lastWeek.days.Fri, 'Pizza');
+  assert.equal(d.week.days.Mon, '');
+});
+
+test('the app can receive a shared recipe link', async () => {
+  const m = await (await call('/manifest.webmanifest')).json();
+  assert.deepEqual(m.share_target, { action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } });
 });

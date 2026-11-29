@@ -30,10 +30,10 @@
 
   <div id="app" class="hide">
     <nav class="tabs" role="tablist" aria-label="Sections">
-      <button type="button" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="true">Plan</button>
-      <button type="button" role="tab" id="tab-shop" aria-controls="view-shop" aria-selected="false">Shop</button>
-      <button type="button" role="tab" id="tab-deals" aria-controls="view-deals" aria-selected="false">Deals</button>
-      <button type="button" role="tab" id="tab-recipes" aria-controls="view-recipes" aria-selected="false">Recipes</button>
+      <button type="button" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span>Plan</span></button>
+      <button type="button" role="tab" id="tab-shop" aria-controls="view-shop" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.2a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.5L22 7H6"/></svg><span>Shop</span></button>
+      <button type="button" role="tab" id="tab-deals" aria-controls="view-deals" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Deals</span></button>
+      <button type="button" role="tab" id="tab-recipes" aria-controls="view-recipes" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg><span>Recipes</span></button>
     </nav>
 
     <!-- ===================== PLAN ===================== -->
@@ -54,7 +54,13 @@
           </div>
         </div>
         <div class="status muted" id="status" role="status"></div>
-        <p style="margin:6px 0 0"><button type="button" id="newWeek" class="link">Start a new week</button></p>
+        <ol class="steps hide" id="buildSteps" aria-live="polite">
+          <li>Finding recipes</li><li>Writing the shopping list</li><li>Checking Kroger prices</li>
+        </ol>
+        <p class="row" style="margin:6px 0 0;gap:4px 16px">
+          <button type="button" id="repeatWeek" class="link hide">Repeat last week</button>
+          <button type="button" id="newWeek" class="link">Start a new week</button>
+        </p>
       </section>
 
       <section class="card hide" id="results" aria-labelledby="sum-h">
@@ -67,7 +73,7 @@
         </div>
         <p class="note" id="priceNote"></p>
         <button type="button" class="go wide" id="openList">Open shopping list</button>
-        <p class="note" id="recipeNote"></p>
+        <details class="info hide" id="recipeInfo"><summary>Recipes used</summary><p class="note" id="recipeNote"></p></details>
       </section>
     </section>
 
@@ -75,10 +81,16 @@
     <section id="view-settings" class="hide" aria-labelledby="set-h">
       <p style="margin:0 0 8px"><button type="button" class="link back" id="closeSettings">← Back to the plan</button></p>
       <h1 id="set-h">Settings</h1>
-      <p class="sub">These apply to every list.</p>
+      <p class="sub" id="setSub">These apply to every list.</p>
+
+      <section class="card" aria-labelledby="fam-h">
+        <h2 id="fam-h"><span class="num hide">1</span>Family size</h2>
+        <p class="muted" style="margin-top:-6px">How many people each dinner feeds. Recipes are scaled to this.</p>
+        <div class="step" aria-label="Family size"><button type="button" id="famMinus" aria-label="Fewer people">−</button><b id="famServ">6</b><button type="button" id="famPlus" aria-label="More people">+</button></div>
+      </section>
 
       <section class="card" aria-labelledby="bud-h">
-        <h2 id="bud-h">Weekly grocery budget</h2>
+        <h2 id="bud-h"><span class="num hide">2</span>Weekly grocery budget</h2>
         <p class="muted" style="margin-top:-6px">Each list is compared with this.</p>
         <div class="row">
           <span class="money-in"><span aria-hidden="true">$</span><input id="budgetIn" type="number" min="0" max="5000" step="5" inputmode="decimal" aria-label="Weekly grocery budget in dollars"></span>
@@ -88,7 +100,7 @@
       </section>
 
       <section class="card" aria-labelledby="kroger-h">
-        <h2 id="kroger-h">Your Kroger store</h2>
+        <h2 id="kroger-h"><span class="num hide">3</span>Your Kroger store</h2>
         <p class="muted" id="krogerNow" style="margin-top:-6px">Live Kroger prices are off.</p>
         <div id="krogerPick" class="hide">
           <div class="row">
@@ -100,7 +112,7 @@
       </section>
 
       <section class="card" aria-labelledby="pan-h">
-        <h2 id="pan-h">Always in the pantry</h2>
+        <h2 id="pan-h"><span class="num hide">4</span>Always in the pantry</h2>
         <p class="muted" style="margin-top:-6px">These are left off every list.</p>
         <div class="row" id="pantry"></div>
         <div class="row" style="margin-top:10px">
@@ -109,6 +121,7 @@
         </div>
       </section>
 
+      <button type="button" class="go wide hide" id="startPlanning">Start planning your week</button>
       <p class="muted" style="text-align:center"><button type="button" id="logout" class="link">Sign out on this phone</button></p>
     </section>
 
@@ -138,13 +151,17 @@
           <p class="muted" id="couponTargets" style="margin-top:-6px"></p>
           <div class="coupons small" id="couponLinks"></div>
           <div class="coupons small" id="appLinks"></div>
-          <p class="note">Clip store coupons to your card before you go. Activate Ibotta offers before you shop, then scan the receipt in Fetch afterward. Walmart has no store coupons; check Walmart Cash or Ibotta.</p>
+          <details class="info"><summary>How to use these</summary><p class="note">Clip store coupons to your card before you go. Activate Ibotta offers before you shop, then scan the receipt in Fetch afterward. Walmart has no store coupons; check Walmart Cash or Ibotta.</p></details>
           <div id="tipsBox">
             <h3 class="sub-h">Deals to look for</h3>
             <ul class="tips" id="tips"></ul>
           </div>
         </details>
 
+        <section class="card done-card hide" id="doneCard" role="status">
+          <p class="done-big">Done! Everything's in the cart.</p>
+          <p id="doneText"></p>
+        </section>
         <div id="shopGroups"></div>
         <details class="card hide" id="haveCard">
           <summary><b id="haveTitle">Already have</b></summary>
@@ -159,14 +176,20 @@
       <h1>Recipes</h1>
       <p class="sub">Save recipes you like, then add them to a day. The shopping list uses their exact ingredients, scaled to your family.</p>
 
-      <section class="card" aria-labelledby="imp-h">
-        <h2 id="imp-h">Add from a recipe site</h2>
-        <p class="muted" style="margin-top:-6px">Open a recipe on any site, copy its link (Share, then Copy link) and paste it here.</p>
+      <section class="card" aria-labelledby="box-h">
+        <h2 id="box-h">Your recipe box <span class="muted" id="boxCount" style="font:500 15px Inter,sans-serif"></span></h2>
+        <div class="status muted" id="boxStatus" role="status"></div>
+        <ul class="recipes" id="box"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="find-h">
+        <h2 id="find-h">Find or add a recipe</h2>
         <div class="row">
-          <input id="recipeUrl" type="url" inputmode="url" placeholder="https://… recipe link" aria-label="Recipe link" style="flex:1 1 220px">
-          <button type="button" class="go" id="importRecipe">Import</button>
+          <input id="recipeFind" type="search" enterkeyhint="go" placeholder="Paste a recipe link, or search like chili" aria-label="Recipe link or search" style="flex:1 1 220px">
+          <button type="button" class="go" id="recipeGo">Go</button>
         </div>
-        <div class="status muted" id="importStatus" role="status"></div>
+        <div class="status muted" id="findStatus" role="status"></div>
+        <ul class="recipes" id="found"></ul>
         <h3 class="sub-h">Recipe sites for big families</h3>
         <div class="coupons small">
           <a href="https://goodcheapeats.com/" target="_blank" rel="noopener">Good Cheap Eats</a>
@@ -175,22 +198,7 @@
           <a href="https://www.budgetbytes.com/" target="_blank" rel="noopener">Budget Bytes</a>
           <a href="https://www.allrecipes.com/" target="_blank" rel="noopener">Allrecipes</a>
         </div>
-      </section>
-
-      <section class="card" aria-labelledby="rs-h">
-        <h2 id="rs-h">Search recipes</h2>
-        <div class="row">
-          <input id="recipeQuery" type="search" placeholder="Like chicken, lasagna or chili" aria-label="Search recipes" style="flex:1 1 220px">
-          <button type="button" id="searchRecipes">Search</button>
-        </div>
-        <div class="status muted" id="searchStatus" role="status"></div>
-        <ul class="recipes" id="found"></ul>
-      </section>
-
-      <section class="card" aria-labelledby="box-h">
-        <h2 id="box-h">Your recipe box <span class="muted" id="boxCount" style="font:500 15px Inter,sans-serif"></span></h2>
-        <div class="status muted" id="boxStatus" role="status"></div>
-        <ul class="recipes" id="box"></ul>
+        <details class="info"><summary>How to add a recipe from a site</summary><p class="note">Open a recipe, tap Share and choose Meal Saver (on Android, after reinstalling the app from the home screen), or tap Copy link and paste it above. The app reads the recipe's name, servings and ingredients.</p></details>
       </section>
 
       <section class="card" aria-labelledby="type-h">
@@ -215,7 +223,7 @@
       <div class="card">
         <div class="row">
           <button type="button" class="go" id="findDeals">Find meal ideas</button>
-          <button type="button" id="refreshDeals" class="hide">Check again</button>
+          <button type="button" id="refreshDeals" class="hide">Refresh sales</button>
         </div>
         <div class="status muted" id="dealStatus" role="status"></div>
       </div>
@@ -223,11 +231,16 @@
       <section class="card hide" id="dealSalesCard" aria-labelledby="dsales-h">
         <h2 id="dsales-h">On sale at your Kroger</h2>
         <ul class="sales" id="dealSales"></ul>
-        <p class="note">Kroger digital coupons aren't available to apps. Check the Kroger app for extra coupons on these items.</p>
+        <details class="info"><summary>About coupons</summary><p class="note">Kroger digital coupons aren't available to apps. Check the Kroger app for extra coupons on these items.</p></details>
       </section>
     </section>
 
   </div>
+  <div class="toast hide" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastUndo" class="link">Undo</button></div>
+  <dialog class="sheet" id="pickSheet" aria-labelledby="pick-h">
+    <div class="sheet-head"><h2 id="pick-h">Dinner</h2><button type="button" class="icon" id="pickClose" aria-label="Close">✕</button></div>
+    <div id="pickBody"></div>
+  </dialog>
 </main>
 <script src="/links.js"></script>
 <script src="/app.js"></script>
