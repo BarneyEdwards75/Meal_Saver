@@ -41,23 +41,26 @@
     return SEARCH[store] ? SEARCH[store](q) : null;
   }
 
-  // Items where the stores' prices differ the most. Those are the ones worth confirming
-  // before deciding where to shop, and where a two-store trip pays off.
-  function savingsCheck(items, stores, priceOf, limit = 6) {
-    const rows = [];
-    for (const it of items) {
-      const known = stores.map(s => ({ store: s, price: priceOf(it, s) })).filter(x => x.price !== null);
-      if (known.length < 2) continue;
-      known.sort((a, b) => a.price - b.price);
-      const low = known[0], high = known[known.length - 1];
-      const gap = Math.round((high.price - low.price) * 100) / 100;
-      if (gap < 0.5) continue;
-      rows.push({ item: it, low, high, gap });
-    }
-    rows.sort((a, b) => b.gap - a.gap);
-    const top = rows.slice(0, limit);
-    const sum = list => Math.round(list.reduce((a, r) => a + r.gap, 0) * 100) / 100;
-    return { top, total: sum(rows), topTotal: sum(top), count: rows.length };
+  // Another store whose typical price is clearly lower than Kroger's (at least 15% and $1 less).
+  // Other stores' prices are rough estimates, so this is a hint to go check, never a price to trust.
+  // gap is null when Kroger doesn't usually carry the item.
+  function cheaperElsewhere(it, stores, priceOf) {
+    const k = priceOf(it, 'Kroger');
+    const others = stores.filter(s => s !== 'Kroger').map(s => ({ store: s, price: priceOf(it, s) }))
+      .filter(x => x.price !== null).sort((a, b) => a.price - b.price);
+    if (!others.length) return null;
+    const best = others[0];
+    if (k === null) return { store: best.store, price: best.price, gap: null };
+    const gap = Math.round((k - best.price) * 100) / 100;
+    return gap >= 1 && best.price <= k * 0.85 ? { store: best.store, price: best.price, gap } : null;
+  }
+
+  // The items most worth a price check before shopping, biggest typical gap first.
+  function worthComparing(items, stores, priceOf, limit = 5) {
+    return items.map(item => ({ item, hint: cheaperElsewhere(item, stores, priceOf) }))
+      .filter(x => x.hint && x.hint.gap !== null)
+      .sort((a, b) => b.hint.gap - a.hint.gap)
+      .slice(0, limit);
   }
 
   // The priciest items: the ones most worth a coupon search.
@@ -70,5 +73,5 @@
       .map(x => x.it);
   }
 
-  root.FMS = { searchUrl, couponUrl, COUPON_SITES: Object.keys(COUPON_SEARCH), APPS, SAVINGS, savingsCheck, couponTargets, cleanName };
+  root.FMS = { searchUrl, couponUrl, COUPON_SITES: Object.keys(COUPON_SEARCH), APPS, SAVINGS, cheaperElsewhere, worthComparing, couponTargets, cleanName };
 })(typeof window !== 'undefined' ? window : globalThis);

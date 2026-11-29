@@ -1,5 +1,5 @@
-// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes }
-// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop? }  (only the keys sent are saved)
+// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes, settings }
+// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop?, settings? }  (only the keys sent are saved)
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { get, set, DEFAULT_PANTRY } from '../lib/store.js';
 import { krogerConfigured } from '../lib/kroger.js';
@@ -16,6 +16,12 @@ const cleanWeek = w => {
   const days = Object.fromEntries(DAYS.map(d => [d, clean(w?.days?.[d])]));
   const recipes = Object.fromEntries(DAYS.filter(d => days[d] && /^[a-z0-9]{6,16}$/.test(String(w?.recipes?.[d] || ''))).map(d => [d, w.recipes[d]]));
   return { days, recipes, servings: Math.min(20, Math.max(1, Number(w?.servings) || 6)) };
+};
+// weeklyBudget: whole dollars, 0 turns the comparison off. 230 is the $1,000 monthly target spread over a month.
+export const DEFAULT_SETTINGS = { weeklyBudget: 230 };
+const cleanSettings = v => {
+  const b = Math.round(Number(v?.weeklyBudget));
+  return { weeklyBudget: Number.isFinite(b) && b >= 0 && b <= 5000 ? b : DEFAULT_SETTINGS.weeklyBudget };
 };
 const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip) });
 
@@ -34,6 +40,7 @@ export default async function handler(req, res) {
         week: (await get('week')) || cleanWeek({}),
         shop: (await get('shop')) || cleanShop({}),
         recipes: (await get('recipes')) || [],
+        settings: (await get('settings')) || DEFAULT_SETTINGS,
       });
     }
     if (req.method === 'POST') {
@@ -43,6 +50,7 @@ export default async function handler(req, res) {
       if ('krogerStore' in body) await set('krogerStore', cleanStore(body.krogerStore));
       if ('week' in body) await set('week', cleanWeek(body.week));
       if ('shop' in body) await set('shop', cleanShop(body.shop));
+      if ('settings' in body) await set('settings', cleanSettings(body.settings));
       return res.status(200).json({ ok: true });
     }
     res.status(405).json({ error: 'Use GET or POST.' });

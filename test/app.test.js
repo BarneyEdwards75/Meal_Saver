@@ -404,26 +404,38 @@ test('check links open each store search with a clean item name', () => {
   assert.deepEqual([...FMS.APPS.map(a => a.label)], ['Flipp weekly ads', 'Ibotta cash back', 'Fetch receipts', 'Southern Savers']);
 });
 
-test('savings check lists the widest price gaps first and skips tiny ones', () => {
-  const items = [
-    { name: 'Beef', prices: { Kroger: 10, Walmart: 8, "Sam's Club": null, Publix: 13 } },  // gap 5
-    { name: 'Salt', prices: { Kroger: 1, Walmart: 0.8, "Sam's Club": null, Publix: 1.1 } }, // gap 0.30, skipped
-    { name: 'Cheese', prices: { Kroger: 4, Walmart: 3, "Sam's Club": 6, Publix: null } },   // gap 3
-    { name: 'Only one', prices: { Kroger: 9, Walmart: null, "Sam's Club": null, Publix: null } },
-  ];
-  const r = FMS.savingsCheck(items, STORE_LIST, priceIn);
-  assert.deepEqual([...r.top.map(x => x.item.name)], ['Beef', 'Cheese']);
-  assert.equal(r.top[0].low.store, 'Walmart');
-  assert.equal(r.top[0].high.store, 'Publix');
-  assert.equal(r.total, 8);
-  assert.equal(FMS.savingsCheck(items, STORE_LIST, priceIn, 1).topTotal, 5);
-  assert.deepEqual([...FMS.couponTargets(items, STORE_LIST, priceIn, 2).map(x => x.name)], ['Only one', 'Beef']);
+test('other stores only show up as a hint when they are clearly cheaper than Kroger', () => {
+  const it = (k, w, sc, p) => ({ name: 'x', prices: { Kroger: k, Walmart: w, "Sam's Club": sc, Publix: p } });
+  // Walmart $8 vs Kroger $10: 20% and $2 less, worth a hint
+  assert.deepEqual({ ...FMS.cheaperElsewhere(it(10, 8, null, 12), STORE_LIST, priceIn) }, { store: 'Walmart', price: 8, gap: 2 });
+  // 50 cents less isn't worth a trip
+  assert.equal(FMS.cheaperElsewhere(it(3, 2.5, null, 3.2), STORE_LIST, priceIn), null);
+  // $1 less on a $20 item is only 5%
+  assert.equal(FMS.cheaperElsewhere(it(20, 19, null, null), STORE_LIST, priceIn), null);
+  // Kroger doesn't carry it
+  assert.equal(FMS.cheaperElsewhere(it(null, 4, 3.5, null), STORE_LIST, priceIn).store, "Sam's Club");
+  assert.equal(FMS.cheaperElsewhere(it(null, 4, 3.5, null), STORE_LIST, priceIn).gap, null);
+  const items = [{ ...it(12, 9, 8, 13), name: 'Beef' }, { ...it(1, 0.8, null, 1.1), name: 'Salt' }, { ...it(5, 3.9, null, 6), name: 'Cheese' }, { ...it(null, 4, null, null), name: 'Odd' }];
+  assert.deepEqual([...FMS.worthComparing(items, STORE_LIST, priceIn).map(x => x.item.name)], ['Beef', 'Cheese']);
+  assert.deepEqual([...FMS.couponTargets(items, STORE_LIST, priceIn, 2).map(x => x.name)], ['Beef', 'Odd']);
+});
+
+test('the weekly budget setting is saved and checked', async () => {
+  let d = await (await call('/api/data')).json();
+  assert.deepEqual(d.settings, { weeklyBudget: 230 });
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ settings: { weeklyBudget: '250.4' } }) });
+  d = await (await call('/api/data')).json();
+  assert.equal(d.settings.weeklyBudget, 250);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ settings: { weeklyBudget: -5 } }) });
+  d = await (await call('/api/data')).json();
+  assert.equal(d.settings.weeklyBudget, 230, 'a bad amount falls back to the default');
 });
 
 test('home page loads the links script and the new cards', async () => {
   const html = await (await call('/')).text();
   assert.match(html, /<script src="\/links\.js"><\/script>\s*<script src="\/app\.js">/);
-  for (const id of ['savingsCard', 'couponCard', 'shopCoupons']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['results', 'view-settings', 'budgetIn', 'beforeCard', 'shopGroups', 'haveCard', 'wake', 'couponLinks', 'appLinks']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const gone of ['savingsCard', 'stores', 'planPick', 'listCard']) assert.doesNotMatch(html, new RegExp(`id="${gone}"`));
   const js = await call('/links.js');
   assert.equal(js.status, 200);
 });

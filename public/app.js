@@ -17,6 +17,7 @@ let shop = { built: null, checked: [], skip: [] };
 let krogerStore = null, krogerConfigured = false;
 let deals = null;
 let recipeBox = [], found = [];
+let settings = { weeklyBudget: 230 };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': code, ...(opts.headers || {}) } });
@@ -35,8 +36,10 @@ function showTab(name) {
     $('tab-' + t).setAttribute('aria-selected', String(t === name));
     $('view-' + t).classList.toggle('hide', t !== name);
   }
+  $('view-settings').classList.add('hide');
   local.set('fms-tab', name);
   if (name === 'shop') renderShop();
+  syncWake();
   if (name === 'recipes') renderRecipes();
   window.scrollTo(0, 0);
 }
@@ -56,6 +59,7 @@ async function start() {
     week = d.week && d.week.days ? d.week : { days: {}, servings: 6 };
     week.recipes = week.recipes || {};
     recipeBox = d.recipes || [];
+    settings = d.settings || settings;
     shop = d.shop || shop;
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     renderDays(); renderFavs(); renderPantry(); renderKroger();
@@ -78,7 +82,7 @@ const boxRecipe = id => recipeBox.find(r => r.id === id) || null;
 function renderDays() {
   $('days').innerHTML = DAYS.map(([k, label]) => {
     const r = boxRecipe(week.recipes?.[k]);
-    return `<label class="day"><span>${label}</span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span></label>`;
+    return `<label class="day${r?.image ? ' has-pic' : ''}"><span>${label}</span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ''}Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span></label>`;
   }).join('');
 }
 $('days').addEventListener('input', e => {
@@ -189,167 +193,210 @@ $('findStores').onclick = async () => {
 };
 $('zip').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('findStores').click(); } });
 
-// ---------------------------------------------------------------- totals
+// ---------------------------------------------------------------- list numbers (real prices only)
+// Only Kroger prices are live. Other stores' prices are rough estimates, so they never go into
+// totals or savings; they only power "often cheaper at ..." hints with a link to check.
+const AISLES = ['Produce', 'Meat', 'Dairy and eggs', 'Bakery', 'Pantry', 'Frozen', 'Other'];
 const priceOf = (it, s) => { const v = it.prices && it.prices[s]; return typeof v === 'number' && v > 0 ? v : null; };
 const skipped = it => shop.skip.includes(it.name);
+const inCart = it => shop.checked.includes(it.name);
 const active = () => (plan?.items || []).filter(it => !skipped(it));
-function totals() {
-  const items = active(), t = {}, missing = {};
-  for (const s of STORES) {
-    t[s] = items.reduce((a, it) => a + (priceOf(it, s) ?? 0), 0);
-    missing[s] = items.filter(it => priceOf(it, s) === null).length;
-  }
-  const each = items.reduce((a, it) => { const ps = STORES.map(s => priceOf(it, s)).filter(v => v !== null); return a + (ps.length ? Math.min(...ps) : 0); }, 0);
-  let pair = null;
-  for (let a = 0; a < STORES.length; a++) for (let b = a + 1; b < STORES.length; b++) {
-    let sum = 0, ok = true;
-    for (const it of items) {
-      const ps = [priceOf(it, STORES[a]), priceOf(it, STORES[b])].filter(v => v !== null);
-      if (!ps.length) { ok = false; break; }
-      sum += Math.min(...ps);
-    }
-    if (ok && (!pair || sum < pair.sum)) pair = { a: STORES[a], b: STORES[b], sum };
-  }
-  return { t, missing, each, pair };
+const aisleOf = it => (AISLES.includes(it.category) ? it.category : 'Other');
+// What an item costs at Kroger (live when matched); if Kroger doesn't usually carry it, the lowest estimate.
+function itemPrice(it) {
+  const k = priceOf(it, 'Kroger');
+  if (k !== null) return { price: k, live: Boolean(it.live) };
+  const ps = STORES.map(s => priceOf(it, s)).filter(v => v !== null);
+  return { price: ps.length ? Math.min(...ps) : 0, live: false };
+}
+const saleSaving = it => (it.live?.onSale ? Math.max(0, (it.live.regular - it.live.price) * (it.quantity || 1)) : 0);
+function listNumbers(items = active()) {
+  const sales = items.filter(it => saleSaving(it) > 0);
+  return {
+    total: items.reduce((a, it) => a + itemPrice(it).price, 0),
+    live: items.filter(it => it.live).length,
+    count: items.length,
+    sale: sales.reduce((a, it) => a + saleSaving(it), 0),
+    saleCount: sales.length,
+  };
+}
+const weeklyBudget = () => Number(settings.weeklyBudget) || 0;
+function budgetLine(amount) {
+  const b = weeklyBudget();
+  if (!b) return { pct: 0, over: false, text: 'Set a weekly budget in Settings to see how this week compares.' };
+  const left = b - amount;
+  return {
+    pct: Math.min(100, (amount / b) * 100),
+    over: left < 0,
+    text: left >= 0 ? `${money(amount)} of your ${money(b)} weekly budget · ${money(left)} left` : `${money(-left)} over your ${money(b)} weekly budget`,
+  };
 }
 
 function render() {
   if (!plan) return;
-  const { t, missing, each, pair } = totals();
-  const full = STORES.filter(s => missing[s] === 0);
-  const pool = full.length ? full : STORES;
-  const best = pool.reduce((a, s) => (t[s] < t[a] ? s : a), pool[0]);
-  const max = Math.max(...STORES.map(s => t[s]), 1);
-  $('stores').innerHTML = STORES.map(s => `<div class="store${s === best ? ' best' : ''}"><div class="name">${esc(s)}${s === 'Kroger' ? '' : '<span class="est">est.</span>'}</div><div class="track"><div class="fill" style="width:${(t[s] / max * 100).toFixed(1)}%"></div></div><div class="amt">${money(t[s])}</div></div>${missing[s] ? `<div class="muted missing">${missing[s]} item${missing[s] > 1 ? 's' : ''} not usually carried here</div>` : ''}`).join('');
-  $('plans').innerHTML = `<div class="plan"><span>Cheapest store for every item</span><b>${money(each)}</b></div>` +
-    (pair ? `<div class="plan"><span>Best two stores: ${esc(pair.a)} + ${esc(pair.b)}</span><b>${money(pair.sum)}</b></div>` : '') +
-    `<div class="plan"><span>All at ${esc(best)}</span><b>${money(t[best])}</b></div>`;
-  const liveCount = plan.items.filter(it => it.live).length;
-  const anchored = plan.items.filter(it => it.anchored).length;
+  const n = listNumbers();
+  $('sumTotal').textContent = money(n.total);
+  $('sumWhere').textContent = n.count && n.live === n.count ? 'at Kroger' : n.live ? 'at Kroger, a few prices estimated' : 'estimated at Kroger';
+  $('sumSale').classList.toggle('hide', !n.sale);
+  $('sumSale').textContent = `Kroger sales save you ${money(n.sale)} on ${n.saleCount} item${n.saleCount === 1 ? '' : 's'} this week.`;
+  const bl = budgetLine(n.total);
+  $('budgetFill').style.width = bl.pct.toFixed(1) + '%';
+  $('budgetBox').classList.toggle('over', bl.over);
+  $('budgetText').textContent = bl.text;
   const storeName = plan.krogerStore?.name && plan.krogerStore.name !== 'Set in Vercel' ? plan.krogerStore.name : 'your Kroger store';
-  $('priceNote').textContent = liveCount
-    ? `Kroger prices are live from ${storeName} for ${liveCount} of ${plan.items.length} items, sale prices included. Walmart, Sam's Club and Publix are estimates${anchored ? ', adjusted to match today\'s real Kroger prices' : ''}.`
-    : (plan.krogerStatus ? plan.krogerStatus + ' ' : '') + 'Prices are estimates of typical shelf prices, not live store prices.';
-
-  const sales = plan.items.filter(it => it.live?.onSale && !skipped(it));
-  $('sales').innerHTML = sales.map(it => {
-    const q = it.quantity || 1;
-    return `<li><span>${esc(it.name)}<span class="amt-line">${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''} · ${money(it.live.price)} each, was ${money(it.live.regular)}${q > 1 ? ` · ${q} needed` : ''}</span></span><span class="save">Save ${money((it.live.regular - it.live.price) * q)}</span></li>`;
-  }).join('');
-  $('saleCard').classList.toggle('hide', !sales.length);
-
-  const cats = {};
-  plan.items.forEach((it, i) => { (cats[it.category || 'Other'] = cats[it.category || 'Other'] || []).push(i); });
-  let rows = `<tr><th>Item</th>${STORES.map(s => `<th>${esc(s)}${s === 'Kroger' ? '' : ' <span class="est">est.</span>'}</th>`).join('')}</tr>`;
-  for (const [c, ids] of Object.entries(cats)) {
-    rows += `<tr class="cat"><td colspan="5">${esc(c)}</td></tr>`;
-    for (const i of ids) {
-      const it = plan.items[i];
-      const ps = STORES.map(s => priceOf(it, s));
-      const known = ps.filter(v => v !== null);
-      const lo = known.length ? Math.min(...known) : null;
-      const liveLine = it.live ? ` · Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ' (on sale)' : ''}` : '';
-      const checks = STORES.filter(s => priceOf(it, s) !== null).map(s => storeLink(s, it, short(s))).join('');
-      const coupons = FMS.COUPON_SITES.map(site => `<a href="${esc(FMS.couponUrl(site, it))}" target="_blank" rel="noopener" aria-label="Find coupons for ${esc(it.name)} on ${esc(site)}">${esc(site)}</a>`).join('');
-      rows += `<tr class="${skipped(it) ? 'have' : ''}"><td><label class="item"><input type="checkbox" data-k="${i}" ${skipped(it) ? '' : 'checked'} aria-label="Need ${esc(it.name)}"><span><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}${liveLine}</span>${checks ? `<span class="checks">Check: ${checks}</span>` : ''}<span class="checks">Coupons: ${coupons}</span></span></label></td>` +
-        ps.map((v, k) => `<td class="${v !== null && v === lo ? 'low' : ''}">${v === null ? '—' : money(v)}${k === 0 ? (it.live ? '<span class="live">live</span>' : '<span class="est">est.</span>') : ''}</td>`).join('') + '</tr>';
-    }
-  }
-  $('list').innerHTML = rows;
+  const have = plan.items.length - n.count;
+  $('priceNote').textContent = (n.live
+    ? `Live prices from ${storeName} for ${n.live} of ${n.count} items, sale prices included.`
+    : (plan.krogerStatus ? plan.krogerStatus + ' ' : '') + 'These are estimates of typical Kroger prices.')
+    + (have ? ` ${have} item${have === 1 ? '' : 's'} you already have ${have === 1 ? 'isn\'t' : 'aren\'t'} counted.` : '');
+  $('openList').textContent = `Open shopping list · ${n.count} item${n.count === 1 ? '' : 's'}`;
   const used = (plan.recipes || []).filter(r => r.title);
   $('recipeNote').textContent = used.length ? 'Recipes used: ' + used.map(r => `${r.meal} (${r.chosen ? 'your saved recipe: ' : ''}${r.title}, ${r.source})`).join('; ') + '.' : '';
-  $('tips').innerHTML = (plan.tips || []).map(x => `<li>${esc(x)}</li>`).join('') || '<li>No specific deals suggested this time.</li>';
-  renderSavings();
-  renderCoupons();
-  for (const id of ['results', 'listCard', 'tipsCard', 'couponCard']) $(id).classList.remove('hide');
+  $('results').classList.remove('hide');
+  renderShop();
 }
-$('list').onchange = e => {
-  const c = e.target.closest('[data-k]'); if (!c) return;
-  const name = plan.items[+c.dataset.k].name;
-  shop.skip = c.checked ? shop.skip.filter(n => n !== name) : [...new Set([...shop.skip, name])];
-  render(); saveSoon('shop', { shop }, 400);
-};
+$('openList').onclick = () => showTab('shop');
 
-// ---------------------------------------------------------------- check links, savings check, coupons
+// ---------------------------------------------------------------- links, coupons
 const short = s => (s === "Sam's Club" ? "Sam's" : s);
 const storeLink = (s, it, label) => `<a href="${esc(FMS.searchUrl(s, it))}" target="_blank" rel="noopener" aria-label="Check ${esc(it.name)} at ${esc(s)}">${esc(label)}</a>`;
-function renderSavings() {
-  const check = FMS.savingsCheck(active(), STORES, priceOf);
-  $('savingsCard').classList.toggle('hide', !check.top.length);
-  if (!check.top.length) return;
-  const n = check.top.length;
-  $('savingsSummary').textContent = check.count > n
-    ? `These ${n} items make up ${money(check.topTotal)} of the ${money(check.total)} price difference between stores on your list. Confirm these first.`
-    : `${n === 1 ? 'This item is' : `These ${n} items are`} where the stores differ most (${money(check.total)} in all). Confirm ${n === 1 ? 'it' : 'these'} first.`;
-  $('gaps').innerHTML = check.top.map(r => {
-    const tag = s => (s === 'Kroger' && r.item.live ? ' (live)' : s === 'Kroger' ? '' : ' (est.)');
-    return `<li><span><span class="nm">${esc(r.item.name)}</span><span class="where">Lowest ${esc(r.low.store)} ${money(r.low.price)}${tag(r.low.store)} · highest ${esc(r.high.store)} ${money(r.high.price)}${tag(r.high.store)}</span>` +
-      `<span class="checks">Check: ${storeLink(r.low.store, r.item, short(r.low.store))}${storeLink(r.high.store, r.item, short(r.high.store))}</span></span><span class="gap">${money(r.gap)}</span></li>`;
-  }).join('');
-}
+const couponLinks = it => FMS.COUPON_SITES.map(site => `<a href="${esc(FMS.couponUrl(site, it))}" target="_blank" rel="noopener" aria-label="Find coupons for ${esc(it.name)} on ${esc(site)}">${esc(site)}</a>`).join('');
 const savingsLinks = stores => FMS.SAVINGS.filter(x => !stores || stores.includes(x.store))
   .map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
-function renderCoupons() {
-  const targets = FMS.couponTargets(active(), STORES, priceOf);
-  $('couponTargets').textContent = targets.length ? `Worth searching for coupons first (your priciest items): ${targets.map(it => FMS.cleanName(it.name)).join(', ')}.` : '';
-  $('couponLinks').innerHTML = savingsLinks();
-  $('appLinks').innerHTML = FMS.APPS.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
-}
 
-// ---------------------------------------------------------------- shop (check off in the store)
-function storeFor(it, mode, pair) {
-  if (STORES.includes(mode)) return mode;
-  const pool = mode === 'pair' && pair ? [pair.a, pair.b] : STORES;
-  return pool.filter(x => priceOf(it, x) !== null).reduce((a, x) => (a === null || priceOf(it, x) < priceOf(it, a) ? x : a), null) || 'Anywhere';
-}
-function shopGroups() {
-  const { pair } = totals();
-  const mode = $('planPick').value || local.get('fms-mode') || 'each';
-  const groups = {};
-  for (const it of active()) (groups[storeFor(it, mode, pair)] = groups[storeFor(it, mode, pair)] || []).push(it);
-  return { groups, pair };
+// ---------------------------------------------------------------- shop (the list, built for the store aisle)
+function itemRow(it, i, done) {
+  const p = itemPrice(it);
+  const hint = FMS.cheaperElsewhere(it, STORES, priceOf);
+  const hintText = !hint ? '' : hint.gap === null ? `Kroger may not carry this. Try ${hint.store}.` : `Often cheaper at ${hint.store}`;
+  const checks = STORES.filter(s => priceOf(it, s) !== null).map(s => storeLink(s, it, short(s))).join('');
+  return `<li class="it${done ? ' done' : ''}">
+    <label class="tap"><input type="checkbox" data-n="${i}" ${done ? 'checked' : ''} aria-label="${esc(it.name)} in the cart">
+      <span class="txt"><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}</span>${hintText && !done ? `<span class="hint">${esc(hintText)}</span>` : ''}</span>
+      <span class="pr">${money(p.price)}${it.live?.onSale ? '<span class="tag">Sale</span>' : ''}${p.live ? '' : '<span class="est">est.</span>'}</span></label>
+    <button type="button" class="more" data-more="${i}" aria-expanded="false" aria-controls="more-${i}" aria-label="More about ${esc(it.name)}">⋯</button>
+    <div class="morebox hide" id="more-${i}">
+      ${it.live ? `<p>Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ` · on sale, was ${money(it.live.regular)}` : ''}</p>` : ''}
+      ${hint && hint.gap !== null ? `<p>Rough estimate at ${esc(hint.store)}: about ${money(hint.price)}. Check the real price before you go.</p>` : ''}
+      <p class="checks">Check price: ${checks}</p>
+      <p class="checks">Coupons: ${couponLinks(it)}</p>
+      <button type="button" data-have="${i}">Already have it</button>
+    </div></li>`;
 }
 function renderShop() {
   if (!plan) { $('shopBody').classList.add('hide'); $('shopSub').textContent = 'Build a list on the Plan tab first.'; return; }
   $('shopBody').classList.remove('hide');
   const meals = Array.isArray(plan.meals) ? plan.meals.join(', ') : plan.meals;
   $('shopSub').textContent = `For: ${meals}. Tap items as they go in the cart.`;
-  const { pair } = totals();
-  const opts = ['each', ...(pair ? ['pair'] : []), ...STORES];
-  const cur = $('planPick').value || local.get('fms-mode') || 'each';
-  $('planPick').innerHTML = opts.map(o => `<option value="${esc(o)}">${o === 'each' ? 'Cheapest store for each item' : o === 'pair' ? `${esc(pair.a)} + ${esc(pair.b)}` : 'Everything at ' + esc(o)}</option>`).join('');
-  $('planPick').value = opts.includes(cur) ? cur : 'each';
-  const { groups } = shopGroups();
-  $('shopCoupons').innerHTML = savingsLinks(Object.keys(groups)) +
-    (groups.Walmart ? '<span class="muted" style="align-self:center;font-size:13px">Walmart: no store coupons, but check Walmart Cash or Ibotta.</span>' : '');
-  const total = active().length;
-  const done = active().filter(it => shop.checked.includes(it.name)).length;
-  $('progressBar').style.width = total ? `${(done / total * 100).toFixed(0)}%` : '0%';
-  $('progressText').textContent = total ? `${done} of ${total} items in the cart` : 'Nothing left to buy.';
-  $('shopGroups').innerHTML = Object.entries(groups).map(([s, its]) => {
-    const sum = its.reduce((a, it) => a + (priceOf(it, s) ?? 0), 0);
-    return `<section class="card"><h2>${esc(s)} <span class="muted" style="font:500 15px Inter,sans-serif">about ${money(sum)}</span></h2><ul class="checklist">` +
-      its.map(it => {
-        const on = shop.checked.includes(it.name);
-        return `<li class="${on ? 'done' : ''}"><label><input type="checkbox" data-n="${esc(it.name)}" ${on ? 'checked' : ''}><span><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${s === 'Kroger' && it.live ? ' · ' + esc(it.live.product) : ''}</span></span><b>${priceOf(it, s) === null ? '' : money(priceOf(it, s))}</b></label></li>`;
-      }).join('') + '</ul></section>';
+  const rows = plan.items.map((it, i) => ({ it, i }));
+  const act = rows.filter(x => !skipped(x.it));
+  $('shopGroups').innerHTML = AISLES.map(a => {
+    const xs = act.filter(x => aisleOf(x.it) === a);
+    if (!xs.length) return '';
+    const todo = xs.filter(x => !inCart(x.it)), done = xs.filter(x => inCart(x.it));
+    return `<section class="card aisle-card"><h2>${esc(a)} <span class="count">${todo.length ? `${todo.length} left` : 'all in the cart'}</span></h2><ul class="aisle">${
+      todo.map(x => itemRow(x.it, x.i, false)).join('') + done.map(x => itemRow(x.it, x.i, true)).join('')}</ul></section>`;
   }).join('');
+  const have = rows.filter(x => skipped(x.it));
+  $('haveCard').classList.toggle('hide', !have.length);
+  $('haveTitle').textContent = `Already have (${have.length})`;
+  $('haveList').innerHTML = have.map(x => `<li class="it have"><span class="nm">${esc(x.it.name)}</span><button type="button" class="link" data-need="${x.i}">Need it after all</button></li>`).join('');
+
+  const n = listNumbers();
+  const cartItems = act.filter(x => inCart(x.it)).map(x => x.it);
+  const cart = cartItems.reduce((a, it) => a + itemPrice(it).price, 0);
+  $('cartTotal').textContent = `${money(cart)} in the cart`;
+  $('cartOf').textContent = `of ${money(n.total)}` + (weeklyBudget() ? ` · budget ${money(weeklyBudget())}` : '');
+  $('progressBar').style.width = n.count ? `${((cartItems.length / n.count) * 100).toFixed(0)}%` : '0%';
+  $('progressText').textContent = n.count ? `${cartItems.length} of ${n.count} items in the cart` : 'Nothing left to buy.';
+
+  const compare = FMS.worthComparing(active(), STORES, priceOf);
+  $('compareBox').classList.toggle('hide', !compare.length);
+  $('gaps').innerHTML = compare.map(({ item, hint }) => `<li><span><span class="nm">${esc(item.name)}</span>` +
+    `<span class="where">Kroger ${money(priceOf(item, 'Kroger'))}${item.live ? '' : ' (est.)'} · often cheaper at ${esc(hint.store)} (rough estimate ${money(hint.price)})</span>` +
+    `<span class="checks">Check: ${storeLink(hint.store, item, short(hint.store))}${storeLink('Kroger', item, 'Kroger')}</span></span></li>`).join('');
+  const targets = FMS.couponTargets(active(), STORES, priceOf);
+  $('couponTargets').textContent = targets.length ? `Worth a coupon search first (your priciest items): ${targets.map(it => FMS.cleanName(it.name)).join(', ')}.` : '';
+  $('couponLinks').innerHTML = savingsLinks();
+  $('appLinks').innerHTML = FMS.APPS.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
+  $('tips').innerHTML = (plan.tips || []).map(x => `<li>${esc(x)}</li>`).join('');
+  $('tipsBox').classList.toggle('hide', !(plan.tips || []).length);
+  $('beforeSub').textContent = compare.length ? `${compare.length} price${compare.length === 1 ? '' : 's'} worth comparing, plus coupons` : 'Coupons and weekly ads';
 }
-$('planPick').onchange = () => { local.set('fms-mode', $('planPick').value); renderShop(); };
+const nameAt = i => plan.items[+i].name;
 $('shopGroups').onchange = e => {
   const c = e.target.closest('[data-n]'); if (!c) return;
-  const name = c.dataset.n;
+  const name = nameAt(c.dataset.n);
   shop.checked = c.checked ? [...new Set([...shop.checked, name])] : shop.checked.filter(n => n !== name);
   renderShop(); saveSoon('shop', { shop }, 400);
 };
+$('shopGroups').onclick = e => {
+  const more = e.target.closest('[data-more]');
+  if (more) {
+    const box = $('more-' + more.dataset.more);
+    const open = box.classList.toggle('hide') === false;
+    more.setAttribute('aria-expanded', String(open));
+    return;
+  }
+  const have = e.target.closest('[data-have]');
+  if (have) {
+    shop.skip = [...new Set([...shop.skip, nameAt(have.dataset.have)])];
+    render(); saveSoon('shop', { shop }, 400);
+  }
+};
+$('haveList').onclick = e => {
+  const b = e.target.closest('[data-need]'); if (!b) return;
+  const name = nameAt(b.dataset.need);
+  shop.skip = shop.skip.filter(n => n !== name);
+  render(); saveSoon('shop', { shop }, 400);
+};
 $('clearChecks').onclick = () => { shop.checked = []; renderShop(); save({ shop }); };
 $('copy').onclick = async () => {
-  const { groups } = shopGroups();
-  const text = Object.entries(groups).map(([s, its]) => `${s}\n` + its.filter(it => !shop.checked.includes(it.name)).map(it => `- ${it.name}, ${it.amount}`).join('\n')).join('\n\n');
+  const text = AISLES.map(a => {
+    const its = active().filter(it => aisleOf(it) === a && !inCart(it));
+    return its.length ? `${a}\n` + its.map(it => `- ${it.name}, ${it.amount}`).join('\n') : '';
+  }).filter(Boolean).join('\n\n');
   try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; }
   catch { $('copy').textContent = 'Copy not allowed here'; }
   setTimeout(() => { $('copy').textContent = 'Copy list'; }, 2000);
 };
+
+// Keep the phone's screen on while the Shop tab is open (if the phone allows it).
+let wakeLock = null;
+const wakeWanted = () => local.get('fms-wake') !== '0';
+async function syncWake() {
+  const want = wakeWanted() && !$('view-shop').classList.contains('hide') && document.visibilityState === 'visible';
+  if (want && !wakeLock && 'wakeLock' in navigator) {
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    catch { wakeLock = null; }
+  } else if (!want && wakeLock) {
+    wakeLock.release().catch(() => {}); wakeLock = null;
+  }
+}
+$('wake').checked = wakeWanted();
+if (!('wakeLock' in navigator)) $('wakeRow').classList.add('hide');
+$('wake').onchange = () => { local.set('fms-wake', $('wake').checked ? '1' : '0'); syncWake(); };
+document.addEventListener('visibilitychange', syncWake);
+
+// ---------------------------------------------------------------- settings
+function openSettings() {
+  for (const t of TABS) { $('tab-' + t).setAttribute('aria-selected', 'false'); $('view-' + t).classList.add('hide'); }
+  $('view-settings').classList.remove('hide');
+  $('budgetIn').value = weeklyBudget() || '';
+  $('budgetStatus').textContent = '';
+  syncWake(); window.scrollTo(0, 0);
+}
+$('openSettings').onclick = openSettings;
+$('closeSettings').onclick = () => showTab('plan');
+$('budgetSave').onclick = () => {
+  const v = Math.round(Number($('budgetIn').value) || 0);
+  if (v < 0 || v > 5000) { $('budgetStatus').textContent = 'Enter an amount between $0 and $5,000.'; return; }
+  settings.weeklyBudget = v;
+  save({ settings });
+  $('budgetStatus').textContent = v ? `Saved. Each list is compared with ${money(v)} a week.` : 'Budget turned off.';
+  render();
+};
+$('budgetIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('budgetSave').click(); } });
 
 // ---------------------------------------------------------------- build
 $('build').onclick = async () => {
@@ -372,6 +419,8 @@ $('build').onclick = async () => {
 };
 
 // ---------------------------------------------------------------- recipes
+// A photo that fails to load is just hidden.
+document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
 const dayOptions = () => '<option value="">Next open day</option>' + DAYS.map(([k, l]) => `<option value="${k}">${l}${week.days[k] ? ' (replace ' + esc(week.days[k]) + ')' : ''}</option>`).join('');
 function recipeItem(r, kind, i) {
   const serves = r.servings
@@ -383,7 +432,7 @@ function recipeItem(r, kind, i) {
        <button type="button" data-radd="${esc(r.id)}">Add to plan</button>
        <button type="button" class="link" data-rdel="${esc(r.id)}">Remove</button>`
     : `<button type="button" data-rsave="${i}">${recipeBox.some(b => b.title === r.title && b.url === r.url) ? 'Saved' : 'Save to recipe box'}</button>`;
-  return `<li class="recipe"><span class="nm">${esc(r.title)}</span>
+  return `<li class="recipe${r.image ? ' has-pic' : ''}">${r.image ? `<img class="pic" src="${esc(r.image)}" alt="" loading="lazy">` : ''}<span class="nm">${esc(r.title)}</span>
     <span class="amt-line">${meta}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">Open recipe</a>` : ''}</span>
     <details><summary>Ingredients</summary><ul class="ing">${r.ingredients.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>
     <div class="row">${actions}</div></li>`;

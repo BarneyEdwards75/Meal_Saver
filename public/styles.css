@@ -24,17 +24,6 @@ button:disabled{opacity:.55;cursor:default}
 .step button{width:44px;padding:0}
 .muted{color:var(--quiet);font-size:14px}
 .status{margin-top:12px;min-height:22px}
-.stores{display:grid;gap:10px}
-.store{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center}
-.store .track{background:var(--bar);border-radius:8px;height:30px;overflow:hidden}
-.store .fill{height:100%;background:var(--quiet);opacity:.45;border-radius:8px;transition:width .5s}
-.store.best .fill{background:var(--accent);opacity:1}
-.store .amt{text-align:right;font:700 18px Outfit,sans-serif;white-space:nowrap}
-.store.best .name::after{content:" cheapest";color:var(--accent);font-size:13px;font-weight:600}
-.missing{margin:-6px 0 0 8.2em}
-.plans{margin-top:16px;display:grid;gap:6px}
-.plan{display:flex;justify-content:space-between;gap:12px;border-top:1px dashed var(--rule);padding-top:8px}
-.plan b{white-space:nowrap}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:right;font-weight:600;color:var(--quiet);font-size:13px;padding:6px 8px;white-space:nowrap}
@@ -59,8 +48,6 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .stack-list button span{display:block;font-weight:400;font-size:14px;color:var(--quiet)}
 .hide{display:none!important}
 .note{font-size:13px;color:var(--quiet);margin-top:10px}
-@media(max-width:600px){.store{grid-template-columns:6.5em minmax(0,1fr) 5em}.missing{margin-left:7.2em}table{font-size:14px}}
-@media(prefers-reduced-motion:reduce){.store .fill{transition:none}}
 
 /* Tabs */
 .tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:var(--bg);padding:max(env(safe-area-inset-top),8px) 0 10px;margin-bottom:12px}
@@ -75,7 +62,6 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 
 /* Estimate labels */
 .est{display:inline-block;font-size:11px;font-weight:600;color:var(--quiet);margin-left:4px}
-.store .name .est{margin-left:6px}
 
 /* Shopping checklist */
 .progress{height:10px;background:var(--bar);border-radius:999px;margin-top:14px;overflow:hidden}
@@ -122,3 +108,65 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .recipe .ing{margin:6px 0 0;padding-left:20px;font-size:14px}
 .dayin{display:block}
 .linked{display:block;margin-top:3px;font-size:13px;font-weight:500;color:var(--leaf)}
+
+/* ---- Redesign: summary, settings, aisle list ---- */
+.titlerow{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+button.icon{width:44px;padding:0;display:grid;place-items:center;border-radius:999px;flex:none;color:var(--quiet)}
+button.back{padding:0;min-height:36px}
+button.wide{width:100%;margin-top:14px;min-height:52px;font-size:17px}
+.big{margin:0 0 4px;display:flex;align-items:baseline;flex-wrap:wrap;gap:8px}
+.big b{font:700 clamp(40px,10vw,56px)/1 Outfit,sans-serif;letter-spacing:-.01em}
+.saveline{margin:4px 0 0;color:var(--leaf);font-weight:600}
+.budget{margin-top:14px}
+.budget .bar{height:12px;background:var(--bar);border-radius:999px;overflow:hidden}
+.budget .bar div{height:100%;width:0;background:var(--leaf);border-radius:999px;transition:width .4s}
+.budget.over .bar div{background:var(--accent)}
+.budget p{margin:6px 0 0}
+.budget.over p{color:var(--accent);font-weight:600}
+.money-in{display:flex;align-items:center;gap:6px;font:600 18px Inter,sans-serif;flex:0 1 10em}
+
+/* cart bar sticks under the tabs while shopping */
+.cartbar{position:sticky;top:64px;z-index:4;box-shadow:0 6px 16px -12px rgba(0,0,0,.35)}
+.cartline{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cartline b{font:700 24px Outfit,sans-serif}
+.cartbar .progress{margin-top:10px}
+.toggle{display:flex;align-items:center;gap:8px;margin:0;font-weight:500;font-size:15px;cursor:pointer}
+.toggle input{width:22px;height:22px;min-height:0;padding:0;accent-color:var(--leaf)}
+
+details.card > summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:28px}
+details.card > summary::-webkit-details-marker{display:none}
+details.card > summary::after{content:"▾";color:var(--quiet);transition:transform .2s}
+details.card[open] > summary::after{transform:rotate(180deg)}
+details.card > summary b{font:700 20px Outfit,sans-serif;display:block}
+details.before .sub-h:first-child{margin-top:14px}
+.before .gaps li{display:block}
+
+.aisle-card{padding-bottom:6px}
+.aisle-card h2{display:flex;justify-content:space-between;align-items:baseline;gap:10px;color:var(--leaf)}
+.aisle-card h2 .count{font:500 14px Inter,sans-serif;color:var(--quiet)}
+.aisle{list-style:none;margin:0;padding:0}
+.it{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:start;border-top:1px solid var(--rule)}
+.aisle .it:first-child{border-top:0}
+.it .tap{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:start;padding:14px 0;margin:0;font-weight:400;cursor:pointer;min-height:56px}
+.it .tap input{width:28px;height:28px;min-height:0;padding:0;margin:0;accent-color:var(--leaf)}
+.it .nm{font-weight:600;font-size:17px;display:block}
+.it .hint{display:block;font-size:13px;font-weight:600;color:var(--leaf);margin-top:2px}
+.it .pr{font-weight:700;white-space:nowrap;text-align:right;font-size:17px}
+.it .pr .tag{display:block;font-size:11px;font-weight:700;color:#fff;background:var(--leaf);border-radius:999px;padding:1px 8px;margin-top:4px;text-align:center}
+.it .pr .est{display:block;margin:2px 0 0}
+.it .more{border:0;background:none;min-height:56px;width:44px;padding:0;font-size:22px;color:var(--quiet)}
+.it .morebox{grid-column:1/-1;padding:0 0 14px 42px;font-size:14px}
+.it .morebox p{margin:0 0 6px}
+.it .morebox button{min-height:40px;font-size:15px;margin-top:4px}
+.it.done .nm{text-decoration:line-through}
+.it.done .tap{opacity:.5}
+.it.have{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px 0}
+.it.have .nm{font-size:16px;font-weight:500}
+#haveCard .aisle{margin-top:10px}
+
+/* photos */
+.recipe.has-pic{display:grid;grid-template-columns:72px minmax(0,1fr);column-gap:12px}
+.recipe.has-pic > :not(.pic){grid-column:2}
+.recipe .pic{grid-row:1 / span 4;width:72px;height:72px;object-fit:cover;border-radius:12px;background:var(--bar)}
+.linked img{width:28px;height:28px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px}
+@media(prefers-reduced-motion:reduce){.budget .bar div,details.card > summary::after{transition:none}}

@@ -38,7 +38,7 @@
 
     <!-- ===================== PLAN ===================== -->
     <section id="view-plan" role="tabpanel" aria-labelledby="tab-plan">
-      <h1>This week's dinners</h1>
+      <div class="titlerow"><h1>This week's dinners</h1><button type="button" class="icon" id="openSettings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
       <p class="sub">Fill in the days you're cooking. Skip the rest. Then build one shopping list for the week.</p>
 
       <section class="card" aria-label="Meals by day">
@@ -57,47 +57,34 @@
         <p style="margin:6px 0 0"><button type="button" id="newWeek" class="link">Start a new week</button></p>
       </section>
 
-      <section class="card hide" id="results" aria-labelledby="tot-h">
-        <h2 id="tot-h">Total by store</h2>
-        <div class="stores" id="stores"></div>
-        <div class="plans" id="plans"></div>
+      <section class="card hide" id="results" aria-labelledby="sum-h">
+        <h2 id="sum-h">This week's list</h2>
+        <p class="big"><b id="sumTotal">$0.00</b> <span class="muted" id="sumWhere">at Kroger</span></p>
+        <p class="saveline hide" id="sumSale"></p>
+        <div class="budget" id="budgetBox">
+          <div class="bar"><div id="budgetFill"></div></div>
+          <p class="muted" id="budgetText"></p>
+        </div>
         <p class="note" id="priceNote"></p>
-      </section>
-
-      <section class="card hide" id="saleCard" aria-labelledby="sale-h">
-        <h2 id="sale-h">On sale at Kroger this week</h2>
-        <ul class="sales" id="sales"></ul>
-        <p class="note">Sale prices come from your Kroger store. Also check the Kroger app for digital coupons on these items before you shop.</p>
-      </section>
-
-      <section class="card hide" id="listCard" aria-labelledby="list-h">
-        <h2 id="list-h">Shopping list</h2>
-        <p class="muted" style="margin-top:-6px">Untick anything you already have.</p>
-        <div class="scroll"><table id="list"></table></div>
+        <button type="button" class="go wide" id="openList">Open shopping list</button>
         <p class="note" id="recipeNote"></p>
       </section>
+    </section>
 
-      <section class="card hide" id="tipsCard" aria-labelledby="tips-h">
-        <h2 id="tips-h">Deals to look for</h2>
-        <ul class="tips" id="tips"></ul>
-        <p class="note">Clip Kroger digital coupons in the Kroger app (new deals start Wednesdays). Use Walmart Cash or Ibotta for Walmart, not both on the same item.</p>
-      </section>
+    <!-- ===================== SETTINGS ===================== -->
+    <section id="view-settings" class="hide" aria-labelledby="set-h">
+      <p style="margin:0 0 8px"><button type="button" class="link back" id="closeSettings">← Back to the plan</button></p>
+      <h1 id="set-h">Settings</h1>
+      <p class="sub">These apply to every list.</p>
 
-      <section class="card hide" id="couponCard" aria-labelledby="coupon-h">
-        <h2 id="coupon-h">Coupons and weekly ads</h2>
-        <p class="muted" id="couponTargets" style="margin-top:-6px"></p>
-        <div class="coupons" id="couponLinks"></div>
-        <p class="note">These open each store's own site, where you sign in and clip coupons to your card. Walmart has no store coupons; check Walmart Cash or Ibotta in their apps.</p>
-        <h3 class="sub-h">Coupon and cash-back apps</h3>
-        <div class="coupons" id="appLinks"></div>
-        <p class="note">Each item in the list has Coupons links that search Flipp (weekly ads at all nearby stores) and Southern Savers (sales matched with coupons). Ibotta and Fetch search inside their own apps: activate Ibotta offers before you shop, then scan the receipt in Fetch afterward.</p>
-      </section>
-
-      <section class="card hide" id="savingsCard" aria-labelledby="savings-h">
-        <h2 id="savings-h">Savings check</h2>
-        <p class="muted" id="savingsSummary" style="margin-top:-6px"></p>
-        <ul class="gaps" id="gaps"></ul>
-        <p class="note">Walmart, Sam's Club and Publix prices are estimates. Tap a store to see its real price before you decide where to shop.</p>
+      <section class="card" aria-labelledby="bud-h">
+        <h2 id="bud-h">Weekly grocery budget</h2>
+        <p class="muted" style="margin-top:-6px">Each list is compared with this.</p>
+        <div class="row">
+          <span class="money-in"><span aria-hidden="true">$</span><input id="budgetIn" type="number" min="0" max="5000" step="5" inputmode="decimal" aria-label="Weekly grocery budget in dollars"></span>
+          <button type="button" id="budgetSave">Save</button>
+        </div>
+        <div class="status muted" id="budgetStatus" role="status"></div>
       </section>
 
       <section class="card" aria-labelledby="kroger-h">
@@ -121,6 +108,8 @@
           <button type="button" id="panAdd">Add</button>
         </div>
       </section>
+
+      <p class="muted" style="text-align:center"><button type="button" id="logout" class="link">Sign out on this phone</button></p>
     </section>
 
     <!-- ===================== SHOP ===================== -->
@@ -128,16 +117,39 @@
       <h1>Shopping list</h1>
       <p class="sub" id="shopSub">Build a list on the Plan tab first.</p>
       <div id="shopBody" class="hide">
-        <div class="card">
-          <div class="row" style="justify-content:space-between">
-            <select id="planPick" aria-label="Which stores"></select>
-            <button type="button" id="copy">Copy list</button>
-          </div>
+        <div class="card cartbar">
+          <div class="cartline"><b id="cartTotal">$0.00</b><span class="muted" id="cartOf"></span></div>
           <div class="progress" aria-hidden="true"><div id="progressBar"></div></div>
           <p class="muted" id="progressText" style="margin:6px 0 0"></p>
+          <div class="row" style="justify-content:space-between;margin-top:10px">
+            <label class="toggle" id="wakeRow"><input type="checkbox" id="wake"> Keep screen on</label>
+            <button type="button" id="copy">Copy list</button>
+          </div>
         </div>
-        <div class="coupons small" id="shopCoupons"></div>
+
+        <details class="card before" id="beforeCard">
+          <summary><span><b>Before you go</b><span class="muted" id="beforeSub">Coupons, and prices worth comparing</span></span></summary>
+          <div id="compareBox">
+            <h3 class="sub-h">Worth comparing</h3>
+            <p class="muted" style="margin-top:-6px">Other stores often charge less for these. Tap a store to see its real price.</p>
+            <ul class="gaps" id="gaps"></ul>
+          </div>
+          <h3 class="sub-h">Coupons and weekly ads</h3>
+          <p class="muted" id="couponTargets" style="margin-top:-6px"></p>
+          <div class="coupons small" id="couponLinks"></div>
+          <div class="coupons small" id="appLinks"></div>
+          <p class="note">Clip store coupons to your card before you go. Activate Ibotta offers before you shop, then scan the receipt in Fetch afterward. Walmart has no store coupons; check Walmart Cash or Ibotta.</p>
+          <div id="tipsBox">
+            <h3 class="sub-h">Deals to look for</h3>
+            <ul class="tips" id="tips"></ul>
+          </div>
+        </details>
+
         <div id="shopGroups"></div>
+        <details class="card hide" id="haveCard">
+          <summary><b id="haveTitle">Already have</b></summary>
+          <ul class="aisle" id="haveList"></ul>
+        </details>
         <p style="text-align:center"><button type="button" id="clearChecks" class="link">Uncheck everything</button></p>
       </div>
     </section>
@@ -215,7 +227,6 @@
       </section>
     </section>
 
-    <p class="muted" style="text-align:center"><button type="button" id="logout" class="link">Sign out on this phone</button></p>
   </div>
 </main>
 <script src="/links.js"></script>
