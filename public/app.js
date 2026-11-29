@@ -417,8 +417,9 @@ $('searchRecipes').onclick = async () => {
   if (!q) { $('searchStatus').textContent = 'Type what you\'d like to cook.'; return; }
   $('searchRecipes').disabled = true; $('searchStatus').textContent = 'Searching…';
   try {
-    found = (await api('/api/recipes?q=' + encodeURIComponent(q))).results || [];
-    $('searchStatus').textContent = found.length ? `${found.length} recipe${found.length > 1 ? 's' : ''} found. Save the ones you like.` : 'No recipes found. Try a simpler word, or import one from a recipe site above.';
+    const d = await api('/api/recipes?q=' + encodeURIComponent(q));
+    found = d.results || [];
+    $('searchStatus').textContent = (d.note ? d.note + ' ' : '') + (found.length ? `${found.length} recipe${found.length > 1 ? 's' : ''} found${d.source ? ` on ${d.source}` : ''}. Save the ones you like.` : 'No recipes found. Try a simpler word, or import one from a recipe site above.');
     renderRecipes();
   } catch (e) { failed(e, 'searchStatus'); }
   finally { $('searchRecipes').disabled = false; }

@@ -95,6 +95,26 @@ function fakeRecipeSite(u, res) {
   return res.end('<html><body><p>Just a blog post, no recipe card.</p></body></html>');
 }
 
+// Like the real Spoonacular: with fillIngredients, search results list ingredients as
+// used/missed (not extendedIngredients); some results come back with none at all.
+const spoonCalls = [];
+function fakeSpoonacular(u, res) {
+  spoonCalls.push(u.pathname + u.search);
+  if (u.searchParams.get('apiKey') !== 'test-key') { res.statusCode = 401; return res.end('{"status":"failure","code":401}'); }
+  if (u.pathname === '/recipes/informationBulk') {
+    return res.end(JSON.stringify(u.searchParams.get('ids').split(',').map(id => ({ id: Number(id), extendedIngredients: [{ original: '1 lb elbow macaroni' }, { original: '4 cups shredded cheddar' }] }))));
+  }
+  const q = (u.searchParams.get('query') || '').toLowerCase();
+  if (q.includes('limit')) { res.statusCode = 402; return res.end('{"status":"failure","code":402,"message":"Your daily points limit of 50 has been reached."}'); }
+  if (!q.includes('casserole')) return res.end(JSON.stringify({ results: [], totalResults: 0 }));
+  const ing = names => names.map(n => ({ name: n, original: n }));
+  return res.end(JSON.stringify({ results: [
+    { id: 1, title: 'Chicken Broccoli Casserole', servings: 8, sourceName: 'Family Table', sourceUrl: 'https://familytable.example/cbc', missedIngredients: ing(['2 lb chicken breast', '3 cups broccoli', '1 can cream of chicken soup']), usedIngredients: [] },
+    { id: 2, title: 'Tater Tot Casserole', servings: 10, sourceName: 'Big Family Blog', sourceUrl: 'https://bigfamily.example/ttc', missedIngredients: ing(['2 lb ground beef', '32 oz tater tots']), usedIngredients: ing(['1 can cream of mushroom soup']) },
+    { id: 3, title: 'Mac and Cheese Casserole', servings: 12, sourceName: 'Budget Eats', sourceUrl: 'https://budget.example/mac' },
+  ], totalResults: 3 }));
+}
+
 before(async () => {
   fake = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -129,6 +149,7 @@ before(async () => {
       return res.end(JSON.stringify({ data }));
     }
     if (req.headers.host?.startsWith('localhost') && u.pathname.startsWith('/r/')) return fakeRecipeSite(u, res);
+    if (u.pathname.startsWith('/recipes/')) return fakeSpoonacular(u, res);
     if (u.pathname.includes('search.php')) return res.end(JSON.stringify({ meals: [{ strMeal: 'Beef Tacos', strIngredient1: 'Ground beef', strMeasure1: '1 lb' }] }));
     res.statusCode = 404; res.end('{}');
   }).listen(FAKE_PORT);
@@ -138,7 +159,7 @@ before(async () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (url, opts) => {
       const u = new URL(String(url));
-      if (['api.anthropic.com','api.kroger.com','www.themealdb.com','recipes.example.com'].includes(u.hostname)) {
+      if (['api.anthropic.com','api.kroger.com','www.themealdb.com','recipes.example.com','api.spoonacular.com'].includes(u.hostname)) {
         return realFetch('http://localhost:${FAKE_PORT}' + u.pathname + u.search, opts);
       }
       return realFetch(url, opts);
@@ -148,7 +169,7 @@ before(async () => {
   await fs.rm('data', { recursive: true, force: true });
 
   app = spawn(process.execPath, ['--import', './test/tmp/fake-fetch.mjs', 'server.js'], {
-    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
+    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
     stdio: 'pipe',
   });
   await new Promise(r => app.stdout.once('data', r));
@@ -534,4 +555,31 @@ test('a day linked to a saved recipe uses its exact ingredients', async () => {
   assert.match(prompt, /Meal "Tacos": possible reference recipe/);
   assert.equal(d.recipes[0].chosen, true);
   assert.equal(d.recipes[1].chosen, false);
+});
+
+// ---------------------------------------------------------------- Spoonacular
+import { spoonIngredients } from '../lib/recipes.js';
+
+test('Spoonacular ingredients are read from used/missed lists or full details', () => {
+  assert.deepEqual([...spoonIngredients({ extendedIngredients: [{ original: '1 onion' }] })], ['1 onion']);
+  assert.deepEqual([...spoonIngredients({ usedIngredients: [{ original: '2 eggs' }], missedIngredients: [{ amount: 1, unit: 'cup', name: 'milk' }, { original: '2 eggs' }] })], ['2 eggs', '1 cup milk']);
+  assert.deepEqual([...spoonIngredients({})], []);
+});
+
+test('recipe search returns every Spoonacular result with its ingredients', async () => {
+  const d = await (await recipesApi('?q=' + encodeURIComponent('chicken casserole'))).json();
+  assert.equal(d.source, 'Spoonacular');
+  assert.equal(d.note, null);
+  assert.deepEqual(d.results.map(r => r.title), ['Chicken Broccoli Casserole', 'Tater Tot Casserole', 'Mac and Cheese Casserole']);
+  assert.equal(d.results[1].ingredients.length, 3, 'used and missed ingredients both kept');
+  assert.deepEqual(d.results[2].ingredients, ['1 lb elbow macaroni', '4 cups shredded cheddar'], 'filled in from full recipe details');
+  assert.equal(d.results[0].servings, 8);
+  assert.equal(d.results[0].source, 'Family Table');
+  assert.ok(spoonCalls.some(c => c.startsWith('/recipes/informationBulk?ids=3')));
+});
+
+test('when Spoonacular is out of daily points, search says so and uses the free database', async () => {
+  const d = await (await recipesApi('?q=limit')).json();
+  assert.equal(d.source, 'TheMealDB');
+  assert.match(d.note, /free daily limit is used up.*free recipe database instead/);
 });
