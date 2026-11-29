@@ -59,7 +59,8 @@ export default async function handler(req, res) {
     res.status(200).json(result);
   } catch (e) {
     console.error('plan failed:', e.stack || e);
-    const where = (e.stack || '').split('\n').find(l => /\/(lib|api)\//.test(l))?.trim().replace(/^at\s+/, '') || '';
-    res.status(500).json({ error: (e.message || 'Something went wrong.') + (where ? ` [${where.split('/').slice(-2).join('/')}]` : '') });
+    const line = (e.stack || '').split('\n').find(l => /\/(lib|api)\//.test(l)) || '';
+    const where = (line.match(/(?:lib|api)\/[\w-]+\.js:\d+/) || [])[0];
+    res.status(500).json({ error: (e.message || 'Something went wrong.') + (where ? ` [${where}]` : '') });
   }
 }
