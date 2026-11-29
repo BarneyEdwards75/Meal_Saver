@@ -674,7 +674,10 @@ function renderDeals() {
       <div class="row" style="margin-top:10px">
         <select data-day-for="${i}" aria-label="Day for ${esc(m.name)}"><option value="">Next open day</option>${DAYS.map(([k, l]) => `<option value="${k}">${l}${week.days[k] ? ' (replace ' + esc(week.days[k]) + ')' : ''}</option>`).join('')}</select>
         <button type="button" data-add="${i}">Add to plan</button>
+        <button type="button" class="go" data-findr="${i}">Find a recipe</button>
       </div>
+      <div class="status muted" id="dealRStatus-${i}" role="status"></div>
+      <ul class="recipes" id="dealR-${i}"></ul>
     </section>`).join('');
   $('dealSales').innerHTML = (deals.sales || []).map(s => `<li><span>${esc(s.product)}<span class="amt-line">${esc(s.size)}</span></span><span class="save">${money(s.price)}<s class="muted">${money(s.regular)}</s></span></li>`).join('');
   $('dealSalesCard').classList.toggle('hide', !deals.sales?.length);
@@ -696,7 +699,45 @@ async function loadDeals(refresh) {
 }
 $('findDeals').onclick = () => loadDeals(false);
 $('refreshDeals').onclick = () => loadDeals(true);
+// Real recipes for a deal meal, built around its sale ingredient.
+const dealFound = {};
+// The day picked on a deal card, in words.
+const dayChoice = i => { const v = document.querySelector(`[data-day-for="${i}"]`).value; return v ? DAYS.find(([k]) => k === v)[1] : 'the next open day'; };
+const saleTerm = m => (m.saleItems || []).map(n => deals.sales?.find(x => x.product === n)?.term).filter(Boolean)[0] || '';
+async function findDealRecipes(i, btn) {
+  const m = deals.meals[i];
+  btn.disabled = true;
+  $(`dealRStatus-${i}`).textContent = 'Finding recipes…';
+  try {
+    const d = await api(`/api/recipes?n=3&q=${encodeURIComponent(m.name)}&with=${encodeURIComponent(saleTerm(m))}`);
+    dealFound[i] = d.results || [];
+    $(`dealRStatus-${i}`).textContent = (d.note ? d.note + ' ' : '') + (dealFound[i].length
+      ? `Pick one to use. It's saved to your recipe box and added to ${dayChoice(i)}, and the list uses its exact ingredients.`
+      : 'No recipes found for this one. You can still add the meal to your plan.');
+    $(`dealR-${i}`).innerHTML = dealFound[i].map((r, j) => {
+      const meta = [r.servings ? `Serves ${r.servings}` : '', `${r.ingredients.length} ingredients`, r.source].filter(Boolean).map(esc).join(' · ');
+      return `<li class="recipe${r.image ? ' has-pic' : ''}">${r.image ? `<img class="pic" src="${esc(r.image)}" alt="" loading="lazy">` : ''}<span class="nm">${esc(r.title)}</span>
+        <span class="amt-line">${meta}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">Open recipe</a>` : ''}</span>
+        <details><summary>Ingredients</summary><ul class="ing">${r.ingredients.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>
+        <div class="row"><button type="button" data-user="${i}:${j}">Use this recipe</button></div></li>`;
+    }).join('');
+  } catch (e) { failed(e, `dealRStatus-${i}`); }
+  finally { btn.disabled = false; }
+}
+async function useDealRecipe(i, j, btn) {
+  btn.disabled = true;
+  try {
+    const d = await api('/api/recipes', { method: 'POST', body: JSON.stringify({ recipe: dealFound[i][j] }) });
+    recipeBox = d.box; renderRecipes();
+    const day = addMealToWeek(d.recipe.title, document.querySelector(`[data-day-for="${i}"]`).value || null, d.recipe.id);
+    $(`dealRStatus-${i}`).textContent = day ? `Saved to your recipe box and added to ${day}.` : 'Saved to your recipe box. Every day already has a dinner, so pick a day to replace.';
+    btn.textContent = day ? `Added to ${day}` : 'Saved';
+    if (!day) btn.disabled = false;
+  } catch (e) { failed(e, `dealRStatus-${i}`); btn.disabled = false; }
+}
 $('dealMeals').onclick = e => {
+  const f = e.target.closest('[data-findr]'); if (f) return findDealRecipes(+f.dataset.findr, f);
+  const u = e.target.closest('[data-user]'); if (u) { const [i, j] = u.dataset.user.split(':').map(Number); return useDealRecipe(i, j, u); }
   const b = e.target.closest('[data-add]'); if (!b) return;
   const i = +b.dataset.add;
   const day = addMealToWeek(deals.meals[i].name, document.querySelector(`[data-day-for="${i}"]`).value || null);

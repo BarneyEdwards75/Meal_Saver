@@ -1,6 +1,6 @@
 // The family's recipe box.
 // GET    /api/recipes            -> { box }
-// GET    /api/recipes?q=chili    -> { results, source, note }   (search; results aren't saved until she taps Save)
+// GET    /api/recipes?q=chili[&with=ground beef][&n=3] -> { results, source, note }   (search; results aren't saved until she taps Save)
 // POST   /api/recipes { url }    -> { recipe, box }  (import from a recipe site link)
 // POST   /api/recipes { recipe } -> { recipe, box }  (save a search result or a typed-in recipe)
 // DELETE /api/recipes?id=abc123  -> { box }
@@ -51,7 +51,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const q = url.searchParams.get('q');
       if (q != null) {
-        const found = await searchRecipes(q);
+        const found = await searchRecipes(q, { include: url.searchParams.get('with') || '', number: Math.min(10, Math.max(1, Number(url.searchParams.get('n')) || 10)) });
         return res.status(200).json({ results: found.results.map(cleanRecipe), source: found.source, note: found.note });
       }
       return res.status(200).json({ box: await loadBox() });

@@ -105,6 +105,7 @@ function fakeSpoonacular(u, res) {
     return res.end(JSON.stringify(u.searchParams.get('ids').split(',').map(id => ({ id: Number(id), extendedIngredients: [{ original: '1 lb elbow macaroni' }, { original: '4 cups shredded cheddar' }] }))));
   }
   const q = (u.searchParams.get('query') || '').toLowerCase();
+  if (u.searchParams.get('includeIngredients') === 'unicorn') return res.end(JSON.stringify({ results: [], totalResults: 0 }));
   if (q.includes('limit')) { res.statusCode = 402; return res.end('{"status":"failure","code":402,"message":"Your daily points limit of 50 has been reached."}'); }
   if (!q.includes('casserole')) return res.end(JSON.stringify({ results: [], totalResults: 0 }));
   const ing = names => names.map(n => ({ name: n, original: n }));
@@ -630,4 +631,19 @@ test('last week is kept when a new week starts', async () => {
 test('the app can receive a shared recipe link', async () => {
   const m = await (await call('/manifest.webmanifest')).json();
   assert.deepEqual(m.share_target, { action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } });
+});
+
+test('recipes for a deal meal search around its sale ingredient, then by name alone', async () => {
+  let n = spoonCalls.length;
+  let d = await (await recipesApi('?n=3&q=' + encodeURIComponent('chicken casserole') + '&with=' + encodeURIComponent('chicken breast'))).json();
+  assert.equal(d.source, 'Spoonacular');
+  let call = spoonCalls.slice(n).find(c => c.startsWith('/recipes/complexSearch'));
+  assert.match(call, /includeIngredients=chicken\+breast/);
+  assert.match(call, /number=3/);
+  n = spoonCalls.length;
+  d = await (await recipesApi('?n=3&q=' + encodeURIComponent('chicken casserole') + '&with=unicorn')).json();
+  assert.ok(d.results.length > 0, 'falls back to the meal name when nothing uses that ingredient');
+  const calls = spoonCalls.slice(n).filter(c => c.startsWith('/recipes/complexSearch'));
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(calls[1], /includeIngredients/);
 });
