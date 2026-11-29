@@ -361,6 +361,10 @@ test('check links open each store search with a clean item name', () => {
   assert.equal(FMS.searchUrl('Publix', it), 'https://www.publix.com/search?searchTerm=Ground%20beef');
   assert.equal(FMS.searchUrl('Aldi', it), null);
   for (const x of FMS.SAVINGS) assert.match(x.url, /^https:\/\/www\.(kroger|publix|samsclub)\.com\//);
+  assert.equal(FMS.couponUrl('Flipp', it), 'https://flipp.com/en-us/search/Ground%20beef');
+  assert.equal(FMS.couponUrl('Southern Savers', it), 'https://www.southernsavers.com/?s=Ground%20beef');
+  assert.equal(FMS.couponUrl('Ibotta', it), null);
+  assert.deepEqual([...FMS.APPS.map(a => a.label)], ['Flipp weekly ads', 'Ibotta cash back', 'Fetch receipts', 'Southern Savers']);
 });
 
 test('savings check lists the widest price gaps first and skips tiny ones', () => {

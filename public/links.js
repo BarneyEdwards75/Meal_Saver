@@ -13,6 +13,21 @@
     Publix: q => `https://www.publix.com/search?searchTerm=${enc(q)}`,
   };
 
+  // Coupon and weekly-ad sites that can be searched by item name from a link.
+  const COUPON_SEARCH = {
+    Flipp: q => `https://flipp.com/en-us/search/${enc(q)}`,
+    'Southern Savers': q => `https://www.southernsavers.com/?s=${enc(q)}`,
+  };
+  const couponUrl = (site, item) => (COUPON_SEARCH[site] ? COUPON_SEARCH[site](cleanName(item.name)) : null);
+
+  // Coupon apps that can't be searched by link: one button each.
+  const APPS = [
+    { label: 'Flipp weekly ads', url: 'https://flipp.com/' },
+    { label: 'Ibotta cash back', url: 'https://ibotta.com/' },
+    { label: 'Fetch receipts', url: 'https://fetch.com/' },
+    { label: 'Southern Savers', url: 'https://www.southernsavers.com/' },
+  ];
+
   const SAVINGS = [
     { store: 'Kroger', label: 'Kroger digital coupons', url: 'https://www.kroger.com/savings/cl/coupons/' },
     { store: 'Kroger', label: 'Kroger weekly ad', url: 'https://www.kroger.com/weeklyad' },
@@ -55,5 +70,5 @@
       .map(x => x.it);
   }
 
-  root.FMS = { searchUrl, SAVINGS, savingsCheck, couponTargets, cleanName };
+  root.FMS = { searchUrl, couponUrl, COUPON_SITES: Object.keys(COUPON_SEARCH), APPS, SAVINGS, savingsCheck, couponTargets, cleanName };
 })(typeof window !== 'undefined' ? window : globalThis);

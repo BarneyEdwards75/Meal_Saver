@@ -233,7 +233,8 @@ function render() {
       const lo = known.length ? Math.min(...known) : null;
       const liveLine = it.live ? ` · Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ' (on sale)' : ''}` : '';
       const checks = STORES.filter(s => priceOf(it, s) !== null).map(s => storeLink(s, it, short(s))).join('');
-      rows += `<tr class="${skipped(it) ? 'have' : ''}"><td><label class="item"><input type="checkbox" data-k="${i}" ${skipped(it) ? '' : 'checked'} aria-label="Need ${esc(it.name)}"><span><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}${liveLine}</span>${checks ? `<span class="checks">Check: ${checks}</span>` : ''}</span></label></td>` +
+      const coupons = FMS.COUPON_SITES.map(site => `<a href="${esc(FMS.couponUrl(site, it))}" target="_blank" rel="noopener" aria-label="Find coupons for ${esc(it.name)} on ${esc(site)}">${esc(site)}</a>`).join('');
+      rows += `<tr class="${skipped(it) ? 'have' : ''}"><td><label class="item"><input type="checkbox" data-k="${i}" ${skipped(it) ? '' : 'checked'} aria-label="Need ${esc(it.name)}"><span><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}${liveLine}</span>${checks ? `<span class="checks">Check: ${checks}</span>` : ''}<span class="checks">Coupons: ${coupons}</span></span></label></td>` +
         ps.map((v, k) => `<td class="${v !== null && v === lo ? 'low' : ''}">${v === null ? '—' : money(v)}${k === 0 ? (it.live ? '<span class="live">live</span>' : '<span class="est">est.</span>') : ''}</td>`).join('') + '</tr>';
     }
   }
@@ -275,6 +276,7 @@ function renderCoupons() {
   const targets = FMS.couponTargets(active(), STORES, priceOf);
   $('couponTargets').textContent = targets.length ? `Worth searching for coupons first (your priciest items): ${targets.map(it => FMS.cleanName(it.name)).join(', ')}.` : '';
   $('couponLinks').innerHTML = savingsLinks();
+  $('appLinks').innerHTML = FMS.APPS.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
 }
 
 // ---------------------------------------------------------------- shop (check off in the store)
