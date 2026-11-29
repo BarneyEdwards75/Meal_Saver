@@ -94,3 +94,18 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .sales .save s{display:block;font-weight:400;font-size:13px;text-align:right}
 .sales li > span:first-child{min-width:0}
 @media(prefers-reduced-motion:reduce){.progress div{transition:none}}
+
+/* check links, savings check, coupon links */
+.checks{display:block;margin-top:3px;font-size:13px;color:var(--quiet)}
+.checks a,.gaps a{color:inherit;text-decoration:underline;text-underline-offset:2px;margin-right:10px;white-space:nowrap}
+.checks a:hover,.gaps a:hover{color:var(--ink)}
+.gaps{list-style:none;margin:0;padding:0}
+.gaps li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--rule)}
+.gaps li:first-child{border-top:0}
+.gaps .gap{font-weight:700;white-space:nowrap;color:var(--leaf)}
+.gaps .where{display:block;font-size:13px;color:var(--quiet);margin-top:2px}
+.coupons{display:flex;flex-wrap:wrap;gap:8px}
+.coupons a{display:inline-block;padding:10px 14px;border-radius:999px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.coupons a:hover{border-color:var(--quiet)}
+.coupons.small{margin:0 0 12px}
+.coupons.small a{padding:7px 12px;font-size:13px}

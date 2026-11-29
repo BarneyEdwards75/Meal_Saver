@@ -1,7 +1,7 @@
 // Caches the app's screens so it opens fast from the home screen.
 // API calls always go to the network.
-const CACHE = 'fms-v3';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
+const CACHE = 'fms-v4';
+const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/links.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -333,3 +333,44 @@ test('chooseProduct prefers the plain item over a cheaper different product', ()
   assert.equal(chooseProduct('Ground cumin', [p('Kroger® Paprika', 2.0)]), null, 'no word in common: no match');
   assert.equal(chooseProduct('Ground cumin', [{ description: 'Kroger® Ground Cumin', items: [{ size: '1.5 oz' }] }]), null, 'no price: no match');
 });
+
+// ---------------------------------------------------------------- check links, savings check, coupons
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const FMS = (() => { const ctx = {}; vm.runInNewContext(readFileSync(new URL('../public/links.js', import.meta.url), 'utf8'), ctx); return ctx.FMS; })();
+const STORE_LIST = ['Kroger', 'Walmart', "Sam's Club", 'Publix'];
+const priceIn = (it, s) => it.prices[s] ?? null;
+
+test('check links open each store search with a clean item name', () => {
+  const it = { name: 'Ground beef (80/20)', krogerSearch: '80/20 ground beef 1 lb' };
+  assert.equal(FMS.searchUrl('Kroger', it), 'https://www.kroger.com/search?query=80%2F20%20ground%20beef%201%20lb');
+  assert.equal(FMS.searchUrl('Walmart', it), 'https://www.walmart.com/search?q=Ground%20beef');
+  assert.equal(FMS.searchUrl("Sam's Club", it), 'https://www.samsclub.com/s/Ground%20beef');
+  assert.equal(FMS.searchUrl('Publix', it), 'https://www.publix.com/search?searchTerm=Ground%20beef');
+  assert.equal(FMS.searchUrl('Aldi', it), null);
+  for (const x of FMS.SAVINGS) assert.match(x.url, /^https:\/\/www\.(kroger|publix|samsclub)\.com\//);
+});
+
+test('savings check lists the widest price gaps first and skips tiny ones', () => {
+  const items = [
+    { name: 'Beef', prices: { Kroger: 10, Walmart: 8, "Sam's Club": null, Publix: 13 } },  // gap 5
+    { name: 'Salt', prices: { Kroger: 1, Walmart: 0.8, "Sam's Club": null, Publix: 1.1 } }, // gap 0.30, skipped
+    { name: 'Cheese', prices: { Kroger: 4, Walmart: 3, "Sam's Club": 6, Publix: null } },   // gap 3
+    { name: 'Only one', prices: { Kroger: 9, Walmart: null, "Sam's Club": null, Publix: null } },
+  ];
+  const r = FMS.savingsCheck(items, STORE_LIST, priceIn);
+  assert.deepEqual([...r.top.map(x => x.item.name)], ['Beef', 'Cheese']);
+  assert.equal(r.top[0].low.store, 'Walmart');
+  assert.equal(r.top[0].high.store, 'Publix');
+  assert.equal(r.total, 8);
+  assert.equal(FMS.savingsCheck(items, STORE_LIST, priceIn, 1).topTotal, 5);
+  assert.deepEqual([...FMS.couponTargets(items, STORE_LIST, priceIn, 2).map(x => x.name)], ['Only one', 'Beef']);
+});
+
+test('home page loads the links script and the new cards', async () => {
+  const html = await (await call('/')).text();
+  assert.match(html, /<script src="\/links\.js"><\/script>\s*<script src="\/app\.js">/);
+  for (const id of ['savingsCard', 'couponCard', 'shopCoupons']) assert.match(html, new RegExp(`id="${id}"`));
+  const js = await call('/links.js');
+  assert.equal(js.status, 200);
+});

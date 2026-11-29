@@ -232,7 +232,8 @@ function render() {
       const known = ps.filter(v => v !== null);
       const lo = known.length ? Math.min(...known) : null;
       const liveLine = it.live ? ` · Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ' (on sale)' : ''}` : '';
-      rows += `<tr class="${skipped(it) ? 'have' : ''}"><td><label class="item"><input type="checkbox" data-k="${i}" ${skipped(it) ? '' : 'checked'} aria-label="Need ${esc(it.name)}"><span><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}${liveLine}</span></span></label></td>` +
+      const checks = STORES.filter(s => priceOf(it, s) !== null).map(s => storeLink(s, it, short(s))).join('');
+      rows += `<tr class="${skipped(it) ? 'have' : ''}"><td><label class="item"><input type="checkbox" data-k="${i}" ${skipped(it) ? '' : 'checked'} aria-label="Need ${esc(it.name)}"><span><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}${liveLine}</span>${checks ? `<span class="checks">Check: ${checks}</span>` : ''}</span></label></td>` +
         ps.map((v, k) => `<td class="${v !== null && v === lo ? 'low' : ''}">${v === null ? '—' : money(v)}${k === 0 ? (it.live ? '<span class="live">live</span>' : '<span class="est">est.</span>') : ''}</td>`).join('') + '</tr>';
     }
   }
@@ -240,7 +241,9 @@ function render() {
   const found = (plan.recipes || []).filter(r => r.title);
   $('recipeNote').textContent = found.length ? 'Recipes used: ' + found.map(r => `${r.meal} (${r.title}, ${r.source})`).join('; ') + '.' : '';
   $('tips').innerHTML = (plan.tips || []).map(x => `<li>${esc(x)}</li>`).join('') || '<li>No specific deals suggested this time.</li>';
-  for (const id of ['results', 'listCard', 'tipsCard']) $(id).classList.remove('hide');
+  renderSavings();
+  renderCoupons();
+  for (const id of ['results', 'listCard', 'tipsCard', 'couponCard']) $(id).classList.remove('hide');
 }
 $('list').onchange = e => {
   const c = e.target.closest('[data-k]'); if (!c) return;
@@ -248,6 +251,31 @@ $('list').onchange = e => {
   shop.skip = c.checked ? shop.skip.filter(n => n !== name) : [...new Set([...shop.skip, name])];
   render(); saveSoon('shop', { shop }, 400);
 };
+
+// ---------------------------------------------------------------- check links, savings check, coupons
+const short = s => (s === "Sam's Club" ? "Sam's" : s);
+const storeLink = (s, it, label) => `<a href="${esc(FMS.searchUrl(s, it))}" target="_blank" rel="noopener" aria-label="Check ${esc(it.name)} at ${esc(s)}">${esc(label)}</a>`;
+function renderSavings() {
+  const check = FMS.savingsCheck(active(), STORES, priceOf);
+  $('savingsCard').classList.toggle('hide', !check.top.length);
+  if (!check.top.length) return;
+  const n = check.top.length;
+  $('savingsSummary').textContent = check.count > n
+    ? `These ${n} items make up ${money(check.topTotal)} of the ${money(check.total)} price difference between stores on your list. Confirm these first.`
+    : `${n === 1 ? 'This item is' : `These ${n} items are`} where the stores differ most (${money(check.total)} in all). Confirm ${n === 1 ? 'it' : 'these'} first.`;
+  $('gaps').innerHTML = check.top.map(r => {
+    const tag = s => (s === 'Kroger' && r.item.live ? ' (live)' : s === 'Kroger' ? '' : ' (est.)');
+    return `<li><span><span class="nm">${esc(r.item.name)}</span><span class="where">Lowest ${esc(r.low.store)} ${money(r.low.price)}${tag(r.low.store)} · highest ${esc(r.high.store)} ${money(r.high.price)}${tag(r.high.store)}</span>` +
+      `<span class="checks">Check: ${storeLink(r.low.store, r.item, short(r.low.store))}${storeLink(r.high.store, r.item, short(r.high.store))}</span></span><span class="gap">${money(r.gap)}</span></li>`;
+  }).join('');
+}
+const savingsLinks = stores => FMS.SAVINGS.filter(x => !stores || stores.includes(x.store))
+  .map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
+function renderCoupons() {
+  const targets = FMS.couponTargets(active(), STORES, priceOf);
+  $('couponTargets').textContent = targets.length ? `Worth searching for coupons first (your priciest items): ${targets.map(it => FMS.cleanName(it.name)).join(', ')}.` : '';
+  $('couponLinks').innerHTML = savingsLinks();
+}
 
 // ---------------------------------------------------------------- shop (check off in the store)
 function storeFor(it, mode, pair) {
@@ -273,6 +301,8 @@ function renderShop() {
   $('planPick').innerHTML = opts.map(o => `<option value="${esc(o)}">${o === 'each' ? 'Cheapest store for each item' : o === 'pair' ? `${esc(pair.a)} + ${esc(pair.b)}` : 'Everything at ' + esc(o)}</option>`).join('');
   $('planPick').value = opts.includes(cur) ? cur : 'each';
   const { groups } = shopGroups();
+  $('shopCoupons').innerHTML = savingsLinks(Object.keys(groups)) +
+    (groups.Walmart ? '<span class="muted" style="align-self:center;font-size:13px">Walmart: no store coupons, but check Walmart Cash or Ibotta.</span>' : '');
   const total = active().length;
   const done = active().filter(it => shop.checked.includes(it.name)).length;
   $('progressBar').style.width = total ? `${(done / total * 100).toFixed(0)}%` : '0%';
