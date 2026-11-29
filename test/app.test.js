@@ -49,6 +49,9 @@ function fakeClaude(body, res) {
   if (!fmt || fmt.type !== 'json_schema' || !fmt.schema) {
     return reply(400, { type: 'error', error: { type: 'invalid_request_error', message: 'test: expected output_config.format json_schema' } });
   }
+  if (req.thinking?.type === 'disabled') {
+    return reply(400, { type: 'error', error: { type: 'invalid_request_error', message: 'thinking.type "disabled" is not supported for this model.' } });
+  }
   const loose = strictEverywhere(fmt.schema);
   if (loose.length) return reply(400, { type: 'error', error: { type: 'invalid_request_error', message: `test: additionalProperties must be false at ${loose[0]}` } });
   const prompt = req.messages?.[0]?.content || '';
@@ -60,6 +63,12 @@ function fakeClaude(body, res) {
       { name: 'Chicken fajitas', description: 'Sheet-pan fajitas.', sale_items: ['Kroger® Boneless Skinless Chicken Breasts'], other_ingredients: ['tortillas', 'peppers'] },
       { name: 'Mystery stew', description: 'Uses nothing on sale.', sale_items: ['Not a real product'], other_ingredients: [] },
     ] }) }] });
+  }
+  // Like the real model: at the default (high) effort, thinking eats the token budget on a full week.
+  const mealCount = (prompt.match(/^Meal "/gm) || []).length;
+  const effort = req.output_config?.effort || 'high';
+  if (mealCount >= 6 && (['high', 'xhigh', 'max'].includes(effort) || req.max_tokens < 16000)) {
+    return reply(200, { model: req.model, stop_reason: 'max_tokens', content: [{ type: 'thinking', thinking: '' }], usage: { output_tokens: req.max_tokens } });
   }
   if (prompt.includes('Toolong')) {
     return reply(200, { model: req.model, stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"items":[' }], usage: { output_tokens: 8000 } });
@@ -162,7 +171,17 @@ test('Claude request uses structured outputs, not forced tool use', async () => 
   assert.equal(req.model, 'claude-sonnet-5-5');
   assert.equal(req.tool_choice, undefined);
   assert.equal(req.output_config.format.type, 'json_schema');
+  assert.equal(req.output_config.effort, 'low');
+  assert.ok(req.max_tokens >= 16000);
+  assert.equal(req.thinking, undefined);
   assert.deepEqual(strictEverywhere(LIST_SCHEMA), []);
+});
+
+test('a full week of seven dinners builds without running out of room', async () => {
+  const r = await build(['Hamburgers', 'Spegetti and meatballs', 'Tacos', 'Chicken and dumplings', 'Chili, beef', 'Chicken noodle soup', 'Pancakes']);
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.ok(d.items.length > 0);
 });
 
 test('builds a list with live Kroger sale prices', async () => {
