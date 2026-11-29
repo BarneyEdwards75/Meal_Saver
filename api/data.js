@@ -1,4 +1,4 @@
-// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop }
+// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes }
 // POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop? }  (only the keys sent are saved)
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { get, set, DEFAULT_PANTRY } from '../lib/store.js';
@@ -11,7 +11,12 @@ const cleanList = v => (Array.isArray(v) ? v : []).map(x => clean(x)).filter(Boo
 const cleanStore = s => (s && /^[A-Za-z0-9]{1,20}$/.test(String(s.id || ''))
   ? { id: String(s.id), name: clean(s.name || 'Kroger'), address: clean(s.address, 120) }
   : null);
-const cleanWeek = w => ({ days: Object.fromEntries(DAYS.map(d => [d, clean(w?.days?.[d])])), servings: Math.min(20, Math.max(1, Number(w?.servings) || 6)) });
+// recipes: which saved recipe each day uses, e.g. { Tue: "a1b2c3d4e5" } (only days that have a meal).
+const cleanWeek = w => {
+  const days = Object.fromEntries(DAYS.map(d => [d, clean(w?.days?.[d])]));
+  const recipes = Object.fromEntries(DAYS.filter(d => days[d] && /^[a-z0-9]{6,16}$/.test(String(w?.recipes?.[d] || ''))).map(d => [d, w.recipes[d]]));
+  return { days, recipes, servings: Math.min(20, Math.max(1, Number(w?.servings) || 6)) };
+};
 const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip) });
 
 export default async function handler(req, res) {
@@ -28,6 +33,7 @@ export default async function handler(req, res) {
         krogerConfigured: krogerConfigured(),
         week: (await get('week')) || cleanWeek({}),
         shop: (await get('shop')) || cleanShop({}),
+        recipes: (await get('recipes')) || [],
       });
     }
     if (req.method === 'POST') {

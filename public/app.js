@@ -16,6 +16,7 @@ let week = { days: {}, servings: 6 };
 let shop = { built: null, checked: [], skip: [] };
 let krogerStore = null, krogerConfigured = false;
 let deals = null;
+let recipeBox = [], found = [];
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': code, ...(opts.headers || {}) } });
@@ -28,16 +29,18 @@ const timers = {};
 const saveSoon = (key, body, ms = 600) => { clearTimeout(timers[key]); timers[key] = setTimeout(() => save(body), ms); };
 
 // ---------------------------------------------------------------- tabs
+const TABS = ['plan', 'shop', 'deals', 'recipes'];
 function showTab(name) {
-  for (const t of ['plan', 'shop', 'deals']) {
+  for (const t of TABS) {
     $('tab-' + t).setAttribute('aria-selected', String(t === name));
     $('view-' + t).classList.toggle('hide', t !== name);
   }
   local.set('fms-tab', name);
   if (name === 'shop') renderShop();
+  if (name === 'recipes') renderRecipes();
   window.scrollTo(0, 0);
 }
-for (const t of ['plan', 'shop', 'deals']) $('tab-' + t).onclick = () => showTab(t);
+for (const t of TABS) $('tab-' + t).onclick = () => showTab(t);
 
 // ---------------------------------------------------------------- sign in
 function showLogin(msg) {
@@ -51,6 +54,8 @@ async function start() {
     favs = d.favorites || []; pantry = d.pantry || [];
     krogerStore = d.krogerStore || null; krogerConfigured = Boolean(d.krogerConfigured);
     week = d.week && d.week.days ? d.week : { days: {}, servings: 6 };
+    week.recipes = week.recipes || {};
+    recipeBox = d.recipes || [];
     shop = d.shop || shop;
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     renderDays(); renderFavs(); renderPantry(); renderKroger();
@@ -69,23 +74,35 @@ $('loginForm').onsubmit = e => { e.preventDefault(); code = $('code').value.trim
 $('logout').onclick = () => { local.del('fms-code'); code = ''; showLogin(); };
 
 // ---------------------------------------------------------------- week planner
+const boxRecipe = id => recipeBox.find(r => r.id === id) || null;
 function renderDays() {
-  $('days').innerHTML = DAYS.map(([k, label]) =>
-    `<label class="day"><span>${label}</span><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}"></label>`).join('');
+  $('days').innerHTML = DAYS.map(([k, label]) => {
+    const r = boxRecipe(week.recipes?.[k]);
+    return `<label class="day"><span>${label}</span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span></label>`;
+  }).join('');
 }
 $('days').addEventListener('input', e => {
   const k = e.target.dataset.day; if (!k) return;
   week.days[k] = e.target.value;
+  // Typing a different meal over a saved recipe drops the link to it.
+  const r = boxRecipe(week.recipes?.[k]);
+  if (r && e.target.value.trim() !== r.title) { delete week.recipes[k]; e.target.nextElementSibling?.remove(); }
   saveSoon('week', { week });
 });
-const plannedMeals = () => {
+// The week's meals in order, each with the saved recipe it uses (if any).
+const plannedEntries = () => {
   const seen = new Set();
-  return DAYS.map(([k]) => (week.days[k] || '').trim()).filter(m => m && !seen.has(m.toLowerCase()) && seen.add(m.toLowerCase()));
+  return DAYS.map(([k]) => ({ name: (week.days[k] || '').trim(), recipeId: boxRecipe(week.recipes?.[k])?.id || null }))
+    .filter(m => m.name && !seen.has(m.name.toLowerCase()) && seen.add(m.name.toLowerCase()));
 };
-function addMealToWeek(meal, dayKey) {
+const plannedMeals = () => plannedEntries().map(m => m.name);
+function addMealToWeek(meal, dayKey, recipeId = null) {
   const k = dayKey || DAYS.map(([d]) => d).find(d => !(week.days[d] || '').trim());
   if (!k) return null;
-  week.days[k] = meal; renderDays(); save({ week });
+  week.days[k] = meal;
+  week.recipes = week.recipes || {};
+  if (recipeId) week.recipes[k] = recipeId; else delete week.recipes[k];
+  renderDays(); save({ week });
   return DAYS.find(([d]) => d === k)[1];
 }
 const setServ = n => { week.servings = Math.min(20, Math.max(1, n)); $('serv').textContent = week.servings; saveSoon('week', { week }); };
@@ -97,7 +114,7 @@ $('newWeek').onclick = () => {
     setTimeout(() => { $('newWeek').dataset.confirm = ''; $('newWeek').textContent = 'Start a new week'; }, 4000);
     return;
   }
-  week = { days: {}, servings: week.servings || 6 };
+  week = { days: {}, recipes: {}, servings: week.servings || 6 };
   $('newWeek').dataset.confirm = ''; $('newWeek').textContent = 'Start a new week';
   renderDays(); save({ week });
   $('status').textContent = 'New week started. Your last shopping list stays on the Shop tab until you build a new one.';
@@ -239,8 +256,8 @@ function render() {
     }
   }
   $('list').innerHTML = rows;
-  const found = (plan.recipes || []).filter(r => r.title);
-  $('recipeNote').textContent = found.length ? 'Recipes used: ' + found.map(r => `${r.meal} (${r.title}, ${r.source})`).join('; ') + '.' : '';
+  const used = (plan.recipes || []).filter(r => r.title);
+  $('recipeNote').textContent = used.length ? 'Recipes used: ' + used.map(r => `${r.meal} (${r.chosen ? 'your saved recipe: ' : ''}${r.title}, ${r.source})`).join('; ') + '.' : '';
   $('tips').innerHTML = (plan.tips || []).map(x => `<li>${esc(x)}</li>`).join('') || '<li>No specific deals suggested this time.</li>';
   renderSavings();
   renderCoupons();
@@ -336,7 +353,7 @@ $('copy').onclick = async () => {
 
 // ---------------------------------------------------------------- build
 $('build').onclick = async () => {
-  const meals = plannedMeals();
+  const meals = plannedEntries();
   if (!meals.length) { $('status').textContent = 'Add a meal to at least one day first.'; return; }
   $('build').disabled = true;
   $('status').textContent = `Finding recipes and pricing ${meals.length} meal${meals.length > 1 ? 's' : ''} at four stores. This takes about 20 to 60 seconds.`;
@@ -351,6 +368,93 @@ $('build').onclick = async () => {
     $('status').textContent = e.message || 'Something went wrong. Try again.';
   } finally {
     $('build').disabled = false;
+  }
+};
+
+// ---------------------------------------------------------------- recipes
+const dayOptions = () => '<option value="">Next open day</option>' + DAYS.map(([k, l]) => `<option value="${k}">${l}${week.days[k] ? ' (replace ' + esc(week.days[k]) + ')' : ''}</option>`).join('');
+function recipeItem(r, kind, i) {
+  const serves = r.servings
+    ? `Serves ${r.servings}${r.servings !== (week.servings || 6) ? ` (list scales it to ${week.servings || 6})` : ''}`
+    : 'Servings not listed';
+  const meta = [serves, `${r.ingredients.length} ingredients`, r.source].filter(Boolean).map(esc).join(' · ');
+  const actions = kind === 'box'
+    ? `<select data-rday="${esc(r.id)}" aria-label="Day for ${esc(r.title)}">${dayOptions()}</select>
+       <button type="button" data-radd="${esc(r.id)}">Add to plan</button>
+       <button type="button" class="link" data-rdel="${esc(r.id)}">Remove</button>`
+    : `<button type="button" data-rsave="${i}">${recipeBox.some(b => b.title === r.title && b.url === r.url) ? 'Saved' : 'Save to recipe box'}</button>`;
+  return `<li class="recipe"><span class="nm">${esc(r.title)}</span>
+    <span class="amt-line">${meta}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">Open recipe</a>` : ''}</span>
+    <details><summary>Ingredients</summary><ul class="ing">${r.ingredients.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>
+    <div class="row">${actions}</div></li>`;
+}
+function renderRecipes() {
+  $('boxCount').textContent = recipeBox.length ? `(${recipeBox.length})` : '';
+  $('box').innerHTML = recipeBox.length
+    ? recipeBox.map(r => recipeItem(r, 'box')).join('')
+    : '<li class="muted">No saved recipes yet. Import one from a link, search, or type one in.</li>';
+  $('found').innerHTML = found.map((r, i) => recipeItem(r, 'found', i)).join('');
+}
+async function saveRecipe(body, statusId) {
+  const d = await api('/api/recipes', { method: 'POST', body: JSON.stringify(body) });
+  recipeBox = d.box; renderRecipes(); renderDays();
+  $('boxStatus').textContent = '';
+  $(statusId).textContent = `Saved "${d.recipe.title}"${d.recipe.servings ? ` (serves ${d.recipe.servings})` : ''} to your recipe box. Pick a day for it below.`;
+  return d.recipe;
+}
+const failed = (e, id) => { if (e.status === 401) return showLogin('Please enter the passcode again.'); $(id).textContent = e.message || 'Something went wrong. Try again.'; };
+$('importRecipe').onclick = async () => {
+  const url = $('recipeUrl').value.trim();
+  if (!url) { $('importStatus').textContent = 'Paste a recipe link first.'; return; }
+  $('importRecipe').disabled = true; $('importStatus').textContent = 'Reading the recipe…';
+  try { await saveRecipe({ url }, 'importStatus'); $('recipeUrl').value = ''; }
+  catch (e) { failed(e, 'importStatus'); }
+  finally { $('importRecipe').disabled = false; }
+};
+$('recipeUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('importRecipe').click(); } });
+$('searchRecipes').onclick = async () => {
+  const q = $('recipeQuery').value.trim();
+  if (!q) { $('searchStatus').textContent = 'Type what you\'d like to cook.'; return; }
+  $('searchRecipes').disabled = true; $('searchStatus').textContent = 'Searching…';
+  try {
+    found = (await api('/api/recipes?q=' + encodeURIComponent(q))).results || [];
+    $('searchStatus').textContent = found.length ? `${found.length} recipe${found.length > 1 ? 's' : ''} found. Save the ones you like.` : 'No recipes found. Try a simpler word, or import one from a recipe site above.';
+    renderRecipes();
+  } catch (e) { failed(e, 'searchStatus'); }
+  finally { $('searchRecipes').disabled = false; }
+};
+$('recipeQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('searchRecipes').click(); } });
+$('found').onclick = async e => {
+  const b = e.target.closest('[data-rsave]'); if (!b || b.textContent === 'Saved') return;
+  b.disabled = true;
+  try { await saveRecipe({ recipe: found[+b.dataset.rsave] }, 'searchStatus'); }
+  catch (err) { failed(err, 'searchStatus'); b.disabled = false; }
+};
+$('typeForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await saveRecipe({ recipe: { title: $('typeTitle').value, servings: $('typeServes').value, ingredients: $('typeIngredients').value } }, 'typeStatus');
+    $('typeForm').reset();
+  } catch (err) { failed(err, 'typeStatus'); }
+};
+$('box').onclick = async e => {
+  const add = e.target.closest('[data-radd]');
+  if (add) {
+    const r = boxRecipe(add.dataset.radd);
+    const day = addMealToWeek(r.title, document.querySelector(`[data-rday="${r.id}"]`).value || null, r.id);
+    $('boxStatus').textContent = day ? `Added "${r.title}" to ${day}. Build the shopping list on the Plan tab.` : 'Every day already has a dinner. Pick a day to replace.';
+    renderRecipes();
+    return;
+  }
+  const del = e.target.closest('[data-rdel]');
+  if (del) {
+    if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = 'Tap again to remove'; setTimeout(() => { del.dataset.confirm = ''; del.textContent = 'Remove'; }, 4000); return; }
+    try {
+      recipeBox = (await api('/api/recipes?id=' + encodeURIComponent(del.dataset.rdel), { method: 'DELETE' })).box;
+      for (const id of ['importStatus', 'searchStatus', 'typeStatus']) $(id).textContent = '';
+      $('boxStatus').textContent = 'Recipe removed.';
+      renderRecipes(); renderDays();
+    } catch (err) { failed(err, 'boxStatus'); }
   }
 };
 

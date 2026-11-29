@@ -80,6 +80,21 @@ function fakeClaude(body, res) {
 let inflight = 0, maxInflight = 0, productCalls = 0, firewall = 'normal'; // 'normal' | 'once' | 'always'
 const accessDenied = res => { res.statusCode = 403; res.setHeader('Content-Type', 'text/html'); res.end('<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY><H1>Access Denied</H1>You don\'t have permission to access "http&#58;&#47;&#47;api&#46;kroger&#46;com&#47;v1&#47;products"</BODY></HTML>'); };
 
+// A recipe blog page the way WP Recipe Maker publishes it: JSON-LD with an @graph.
+const chiliPage = `<!doctype html><html><head><title>Big Batch Chili</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Big Family Eats"},
+{"@type":"Recipe","name":"Big Batch Beef &amp; Bean Chili","recipeYield":["12","12 servings"],"image":["https://recipes.example.com/chili.jpg"],
+"recipeIngredient":["3 lb ground beef","2 (15 oz) cans kidney beans, drained","1 large onion, diced","2 &#8211; 3 tbsp chili powder","<b>1</b> tsp salt"]}]}</script>
+</head><body><h1>Big Batch Chili</h1></body></html>`;
+function fakeRecipeSite(u, res) {
+  res.setHeader('Content-Type', 'text/html');
+  if (u.pathname === '/r/chili') return res.end(chiliPage);
+  if (u.pathname === '/r/old-link') { res.statusCode = 301; res.setHeader('Location', '/r/chili'); return res.end(); }
+  if (u.pathname === '/r/sneaky') { res.statusCode = 302; res.setHeader('Location', 'http://localhost:9/admin'); return res.end(); }
+  if (u.pathname === '/r/blocked') { res.statusCode = 403; return res.end('<h1>Forbidden</h1>'); }
+  return res.end('<html><body><p>Just a blog post, no recipe card.</p></body></html>');
+}
+
 before(async () => {
   fake = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -113,6 +128,7 @@ before(async () => {
       else if (term === 'chili powder') data = [p('Kroger® Chili Powder', '2.5 oz', { regular: 1.79, promo: 0 })];
       return res.end(JSON.stringify({ data }));
     }
+    if (req.headers.host?.startsWith('localhost') && u.pathname.startsWith('/r/')) return fakeRecipeSite(u, res);
     if (u.pathname.includes('search.php')) return res.end(JSON.stringify({ meals: [{ strMeal: 'Beef Tacos', strIngredient1: 'Ground beef', strMeasure1: '1 lb' }] }));
     res.statusCode = 404; res.end('{}');
   }).listen(FAKE_PORT);
@@ -122,7 +138,7 @@ before(async () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (url, opts) => {
       const u = new URL(String(url));
-      if (['api.anthropic.com','api.kroger.com','www.themealdb.com'].includes(u.hostname)) {
+      if (['api.anthropic.com','api.kroger.com','www.themealdb.com','recipes.example.com'].includes(u.hostname)) {
         return realFetch('http://localhost:${FAKE_PORT}' + u.pathname + u.search, opts);
       }
       return realFetch(url, opts);
@@ -429,4 +445,93 @@ test('searches are remembered for the day', async () => {
   const d = await (await build('Tacos')).json();
   assert.ok(d.items.some(it => it.live));
   assert.equal(productCalls, before, 'second build reuses the day\'s Kroger results');
+});
+
+// ---------------------------------------------------------------- recipes
+import { recipeFromHtml, servingsFrom, ingredientsFromText, checkUrl } from '../lib/recipeImport.js';
+const recipesApi = (path, opts) => call('/api/recipes' + path, opts);
+const importLink = url => recipesApi('', { method: 'POST', body: JSON.stringify({ url }) });
+
+test('reads a recipe card from page data, including @graph, entities and yields', () => {
+  const r = recipeFromHtml(chiliPage, 'https://www.bigfamily.example/chili/');
+  assert.equal(r.title, 'Big Batch Beef & Bean Chili');
+  assert.equal(r.servings, 12);
+  assert.equal(r.ingredients.length, 5);
+  assert.equal(r.ingredients[3], '2 – 3 tbsp chili powder');
+  assert.equal(r.ingredients[4], '1 tsp salt');
+  assert.equal(r.source, 'bigfamily.example');
+  const typed = recipeFromHtml('<script type="application/ld+json">{"@type":["Recipe","NewsArticle"],"name":"Soup","recipeYield":"Serves 6 to 8","recipeIngredient":["1 qt broth"]}</script>', 'https://x.example/soup');
+  assert.equal(typed.servings, 6);
+  assert.equal(recipeFromHtml('<p>no recipe</p>', 'https://x.example/'), null);
+  assert.equal(servingsFrom('about a dozen'), null);
+  assert.deepEqual([...ingredientsFromText('- 2 lb beef\n• 1 onion\n\n1. 1 cup rice\n1.5 cups milk')], ['2 lb beef', '1 onion', '1 cup rice', '1.5 cups milk']);
+});
+
+test('only public web links can be imported', async () => {
+  for (const bad of ['http://localhost:3000/', 'http://127.0.0.1/x', 'http://192.168.1.5/', 'file:///etc/passwd', 'http://printer.local/', 'not a link']) {
+    await assert.rejects(checkUrl(bad), /public recipe websites|web link|http or https/, bad);
+  }
+});
+
+test('imports a recipe from a link into the recipe box', async () => {
+  const r = await importLink('https://recipes.example.com/r/chili');
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.equal(d.recipe.title, 'Big Batch Beef & Bean Chili');
+  assert.equal(d.recipe.servings, 12);
+  assert.match(d.recipe.id, /^[a-z0-9]{10}$/);
+  assert.equal(d.box[0].id, d.recipe.id);
+  // A moved link is followed, and the same recipe isn't saved twice.
+  const again = await (await importLink('https://recipes.example.com/r/old-link')).json();
+  assert.equal(again.recipe.title, 'Big Batch Beef & Bean Chili');
+  assert.equal(again.box.filter(x => x.title === 'Big Batch Beef & Bean Chili').length, 1);
+});
+
+test('import explains pages it cannot read', async () => {
+  let r = await importLink('https://recipes.example.com/r/just-a-post');
+  assert.equal(r.status, 422);
+  assert.match((await r.json()).error, /Couldn't find a recipe.*type or paste/);
+  r = await importLink('https://recipes.example.com/r/blocked');
+  assert.equal(r.status, 502);
+  assert.match((await r.json()).error, /didn't let the app read/);
+  r = await importLink('https://recipes.example.com/r/sneaky');
+  assert.equal(r.status, 400, 'a redirect to a private address is refused');
+});
+
+test('saves a typed-in recipe and a search result, and removes one', async () => {
+  let r = await recipesApi('', { method: 'POST', body: JSON.stringify({ recipe: { title: 'Grandma casserole', servings: '8', ingredients: '- 2 lb chicken\n- 1 can cream of chicken soup\n- 1 bag egg noodles' } }) });
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.deepEqual(d.recipe.ingredients, ['2 lb chicken', '1 can cream of chicken soup', '1 bag egg noodles']);
+  assert.equal(d.recipe.servings, 8);
+  r = await recipesApi('', { method: 'POST', body: JSON.stringify({ recipe: { title: 'Empty', ingredients: '' } }) });
+  assert.equal(r.status, 400);
+  const found = await (await recipesApi('?q=tacos')).json();
+  assert.ok(found.results.length >= 1);
+  assert.equal(found.results[0].title, 'Beef Tacos');
+  const saved = await (await recipesApi('', { method: 'POST', body: JSON.stringify({ recipe: found.results[0] }) })).json();
+  assert.ok(saved.box.some(x => x.title === 'Beef Tacos'));
+  const after = await (await recipesApi('?id=' + d.recipe.id, { method: 'DELETE' })).json();
+  assert.ok(!after.box.some(x => x.id === d.recipe.id));
+  const data = await (await call('/api/data')).json();
+  assert.ok(data.recipes.some(x => x.title === 'Beef Tacos'), 'recipes come with the app data');
+});
+
+test('a day linked to a saved recipe uses its exact ingredients', async () => {
+  const { box } = await (await recipesApi('')).json();
+  const chili = box.find(x => x.title === 'Big Batch Beef & Bean Chili');
+  // The link is kept with the week, and dropped for an empty day.
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ week: { days: { Mon: 'Chili night', Tue: '' }, recipes: { Mon: chili.id, Tue: chili.id }, servings: 6 } }) });
+  const wk = (await (await call('/api/data')).json()).week;
+  assert.deepEqual(wk.recipes, { Mon: chili.id });
+  const before = claudeCalls.length;
+  const r = await build([{ name: 'Chili night', recipeId: chili.id }, 'Tacos']);
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  const prompt = claudeCalls.slice(before).find(c => c.messages[0].content.includes('Chili night')).messages[0].content;
+  assert.match(prompt, /family's chosen recipe "Big Batch Beef & Bean Chili" \(recipes\.example\.com, serves 12\)/);
+  assert.match(prompt, /3 lb ground beef/);
+  assert.match(prompt, /Meal "Tacos": possible reference recipe/);
+  assert.equal(d.recipes[0].chosen, true);
+  assert.equal(d.recipes[1].chosen, false);
 });

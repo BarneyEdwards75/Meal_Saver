@@ -1,8 +1,10 @@
-// POST /api/plan  { meals: ["Tacos", "Beef chili"] | "tacos, chili", servings: 6 }
+// POST /api/plan  { meals: ["Tacos", { name: "Beef chili", recipeId: "a1b2c3d4e5" }] | "tacos, chili", servings: 6 }
+// A meal with a recipeId uses that saved recipe's exact ingredients, scaled to the servings.
 // Finds reference recipes, asks Claude for a merged list with price estimates,
 // swaps in live Kroger prices, and anchors the other stores' estimates to them.
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { findRecipes } from '../lib/recipes.js';
+import { loadBox } from './recipes.js';
 import { planWithClaude, STORES } from '../lib/claude.js';
 import { krogerConfigured, krogerPrice } from '../lib/kroger.js';
 import { get, set, bumpDailyCount, DEFAULT_PANTRY } from '../lib/store.js';
@@ -33,18 +35,26 @@ export function anchorToKroger(item, krogerEstimate) {
   return item;
 }
 
-export function parseMeals(raw) {
-  const list = Array.isArray(raw) ? raw.map(String) : String(raw || '').split(/[\n,;]+/);
+// Meals as [{ name, recipeId }]. Accepts names, { name, recipeId } objects, or "a, b" text.
+export function parseMealEntries(raw) {
+  const list = Array.isArray(raw)
+    ? raw.map(m => (m && typeof m === 'object' ? { name: String(m.name ?? ''), recipeId: m.recipeId } : { name: String(m) }))
+    : String(raw || '').split(/[\n,;]+/).map(name => ({ name }));
   const seen = new Set();
-  return list.map(s => s.trim().slice(0, 80)).filter(s => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase())).slice(0, 14);
+  return list
+    .map(m => ({ name: m.name.trim().slice(0, 80), recipeId: /^[a-z0-9]{6,16}$/.test(String(m.recipeId || '')) ? m.recipeId : null }))
+    .filter(m => m.name && !seen.has(m.name.toLowerCase()) && seen.add(m.name.toLowerCase()))
+    .slice(0, 14);
 }
+export const parseMeals = raw => parseMealEntries(raw).map(m => m.name);
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
   if (!checkPasscode(req, res)) return;
   try {
     const body = await readJson(req);
-    const meals = parseMeals(body.meals);
+    const entries = parseMealEntries(body.meals);
+    const meals = entries.map(m => m.name);
     if (!meals.length) return res.status(400).json({ error: 'Add at least one meal.' });
     const servings = Math.min(20, Math.max(1, Number(body.servings) || 6));
 
@@ -60,7 +70,13 @@ export default async function handler(req, res) {
     try { pantry = (await get('pantry')) ?? DEFAULT_PANTRY; krogerStore = await get('krogerStore'); } catch { /* no storage yet */ }
     const locationId = process.env.KROGER_LOCATION_ID || krogerStore?.id || null;
     const live = krogerConfigured() && Boolean(locationId);
-    const recipes = await findRecipes(meals);
+    // Saved recipes the family picked are used as-is; the rest get a reference recipe looked up.
+    const box = entries.some(m => m.recipeId) ? await loadBox() : [];
+    const chosen = entries.map(m => box.find(r => r.id === m.recipeId) || null);
+    const looked = await findRecipes(meals.filter((_, i) => !chosen[i]));
+    const recipes = chosen.map((r, i) => r
+      ? { meal: meals[i], chosen: true, title: r.title, servings: r.servings, url: r.url, source: r.source || 'Your recipe box', ingredients: r.ingredients }
+      : looked.shift());
     const plan = await planWithClaude({ meals, servings, pantry, recipes, area: process.env.HOME_AREA || 'Louisville, Kentucky' });
     plan.items = plan.items.filter(it => !isPantryItem(it.name, pantry)); // in case Claude includes one anyway
 
@@ -94,7 +110,7 @@ export default async function handler(req, res) {
       ...plan,
       meals,
       servings,
-      recipes: recipes.map((r, i) => r ? { meal: meals[i], title: r.title, source: r.source, url: r.url } : { meal: meals[i], title: null }),
+      recipes: recipes.map((r, i) => r ? { meal: meals[i], title: r.title, source: r.source, url: r.url, chosen: Boolean(r.chosen) } : { meal: meals[i], title: null }),
       liveKroger: live,
       krogerStatus: krogerStatus || null,
       krogerStore: live ? (krogerStore?.name ? krogerStore : { id: locationId, name: 'Kroger' }) : null,

@@ -63,7 +63,7 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 @media(prefers-reduced-motion:reduce){.store .fill{transition:none}}
 
 /* Tabs */
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--bg);padding:max(env(safe-area-inset-top),8px) 0 10px;margin-bottom:12px}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:var(--bg);padding:max(env(safe-area-inset-top),8px) 0 10px;margin-bottom:12px}
 .tabs button{border-radius:999px;font:600 16px Inter,sans-serif}
 .tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 
@@ -110,3 +110,15 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);borde
 .coupons.small{margin:0 0 12px}
 .coupons.small a{padding:7px 12px;font-size:13px}
 .sub-h{font-size:16px;margin:18px 0 10px}
+/* recipes */
+@media(max-width:420px){.tabs button{font-size:14px;padding-left:4px;padding-right:4px}}
+.recipes{list-style:none;margin:10px 0 0;padding:0}
+.recipe{padding:12px 0;border-top:1px solid var(--rule)}
+.recipe:first-child{border-top:0}
+.recipe .nm{display:block;font-weight:600}
+.recipe a{color:inherit}
+.recipe details{margin:6px 0 8px}
+.recipe summary{cursor:pointer;color:var(--quiet);font-size:14px}
+.recipe .ing{margin:6px 0 0;padding-left:20px;font-size:14px}
+.dayin{display:block}
+.linked{display:block;margin-top:3px;font-size:13px;font-weight:500;color:var(--leaf)}

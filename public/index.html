@@ -33,6 +33,7 @@
       <button type="button" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="true">Plan</button>
       <button type="button" role="tab" id="tab-shop" aria-controls="view-shop" aria-selected="false">Shop</button>
       <button type="button" role="tab" id="tab-deals" aria-controls="view-deals" aria-selected="false">Deals</button>
+      <button type="button" role="tab" id="tab-recipes" aria-controls="view-recipes" aria-selected="false">Recipes</button>
     </nav>
 
     <!-- ===================== PLAN ===================== -->
@@ -139,6 +140,60 @@
         <div id="shopGroups"></div>
         <p style="text-align:center"><button type="button" id="clearChecks" class="link">Uncheck everything</button></p>
       </div>
+    </section>
+
+    <!-- ===================== RECIPES ===================== -->
+    <section id="view-recipes" role="tabpanel" aria-labelledby="tab-recipes" class="hide">
+      <h1>Recipes</h1>
+      <p class="sub">Save recipes you like, then add them to a day. The shopping list uses their exact ingredients, scaled to your family.</p>
+
+      <section class="card" aria-labelledby="imp-h">
+        <h2 id="imp-h">Add from a recipe site</h2>
+        <p class="muted" style="margin-top:-6px">Open a recipe on any site, copy its link (Share, then Copy link) and paste it here.</p>
+        <div class="row">
+          <input id="recipeUrl" type="url" inputmode="url" placeholder="https://… recipe link" aria-label="Recipe link" style="flex:1 1 220px">
+          <button type="button" class="go" id="importRecipe">Import</button>
+        </div>
+        <div class="status muted" id="importStatus" role="status"></div>
+        <h3 class="sub-h">Recipe sites for big families</h3>
+        <div class="coupons small">
+          <a href="https://goodcheapeats.com/" target="_blank" rel="noopener">Good Cheap Eats</a>
+          <a href="https://brooklynfarmgirl.com/cheap-meals-for-large-families/" target="_blank" rel="noopener">Brooklyn Farm Girl: large-family meals</a>
+          <a href="https://www.thriftyfrugalmom.com/" target="_blank" rel="noopener">Thrifty Frugal Mom</a>
+          <a href="https://www.budgetbytes.com/" target="_blank" rel="noopener">Budget Bytes</a>
+          <a href="https://www.allrecipes.com/" target="_blank" rel="noopener">Allrecipes</a>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="rs-h">
+        <h2 id="rs-h">Search recipes</h2>
+        <div class="row">
+          <input id="recipeQuery" type="search" placeholder="Like chicken, lasagna or chili" aria-label="Search recipes" style="flex:1 1 220px">
+          <button type="button" id="searchRecipes">Search</button>
+        </div>
+        <div class="status muted" id="searchStatus" role="status"></div>
+        <ul class="recipes" id="found"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="box-h">
+        <h2 id="box-h">Your recipe box <span class="muted" id="boxCount" style="font:500 15px Inter,sans-serif"></span></h2>
+        <div class="status muted" id="boxStatus" role="status"></div>
+        <ul class="recipes" id="box"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="type-h">
+        <h2 id="type-h">Type in a recipe</h2>
+        <p class="muted" style="margin-top:-6px">For family favorites, cookbook recipes, or sites that can't be imported.</p>
+        <form id="typeForm">
+          <div class="row">
+            <input id="typeTitle" maxlength="120" placeholder="Recipe name" aria-label="Recipe name" style="flex:1 1 200px" required>
+            <input id="typeServes" type="number" min="1" max="100" inputmode="numeric" placeholder="Serves" aria-label="Serves how many" style="flex:0 0 7em">
+          </div>
+          <textarea id="typeIngredients" placeholder="Ingredients, one per line&#10;2 lb ground beef&#10;1 onion, diced" aria-label="Ingredients, one per line" style="margin-top:10px" required></textarea>
+          <button type="submit" style="margin-top:10px">Save to recipe box</button>
+        </form>
+        <div class="status muted" id="typeStatus" role="status"></div>
+      </section>
     </section>
 
     <!-- ===================== DEALS ===================== -->
