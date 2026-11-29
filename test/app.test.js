@@ -9,6 +9,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { parsePlan, LIST_SCHEMA } from '../lib/claude.js';
+import { chooseProduct } from '../lib/kroger.js';
 
 const PORT = 3999;
 const FAKE_PORT = 3998;
@@ -19,6 +20,8 @@ const goodList = {
   items: [
     { name: 'Ground beef, 80/20', amount: '2 lb', quantity: 2, kroger_search: 'ground beef 1 lb', category: 'Meat', meals: ['Tacos'], prices: { Kroger: 12, Walmart: 10.5, "Sam's Club": 11, Publix: 14 } },
     { name: 'Taco shells', amount: '2 boxes', quantity: 2, kroger_search: 'taco shells', category: 'Pantry', meals: ['Tacos'], prices: { Kroger: 4, Walmart: 3.5, "Sam's Club": null, Publix: 5 } },
+    { name: 'Chili powder', amount: '1 jar, 2.5 oz', quantity: 1, kroger_search: 'Kroger chili powder 2.5 oz', category: 'Pantry', meals: ['Tacos'], prices: { Kroger: 2.29, Walmart: 1.98, "Sam's Club": null, Publix: 2.79 } },
+    { name: 'Sea salt', amount: '1 canister', quantity: 1, kroger_search: 'sea salt', category: 'Pantry', meals: ['Tacos'], prices: { Kroger: 2, Walmart: 1.5, "Sam's Club": null, Publix: 2.5 } },
   ],
   tips: ['Try store-brand taco shells.'],
 };
@@ -65,7 +68,22 @@ before(async () => {
     if (u.pathname === '/v1/messages') return fakeClaude(body, res);
     if (u.pathname === '/v1/connect/oauth2/token') return res.end(JSON.stringify({ access_token: 't', expires_in: 1800 }));
     if (u.pathname === '/v1/locations') return res.end(JSON.stringify({ data: [{ locationId: '01400943', name: 'Kroger Simpsonville', address: { addressLine1: '100 Main St', city: 'Simpsonville' } }] }));
-    if (u.pathname === '/v1/products') return res.end(JSON.stringify({ data: [{ description: 'Kroger 80/20 Ground Beef', items: [{ size: '1 lb', price: { regular: 5.49, promo: 4.99 } }] }] }));
+    if (u.pathname === '/v1/products' && u.searchParams.get('filter.locationId') === 'BADSTORE') {
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ errors: { reason: 'Field filter.locationId is invalid' } }));
+    }
+    if (u.pathname === '/v1/products') {
+      // Like the real search: results depend on the term, may include a cheaper wrong product,
+      // and may list a product with no price at this store.
+      const term = (u.searchParams.get('filter.term') || '').toLowerCase();
+      const p = (description, size, price) => ({ description, items: [{ size, ...(price ? { price } : {}) }] });
+      let data = [];
+      if (term.includes('beef')) data = [p('Kroger® 80/20 Ground Beef Patties 4 ct', '1.2 lb', { regular: 5.99, promo: 4.49 }), p('Kroger® 80/20 Ground Beef', '1 lb', { regular: 5.49, promo: 4.99 })];
+      else if (term.includes('taco')) data = [p('Kroger® Original Crisp Taco Shells', '12 ct', { regular: 2.1, promo: 0 })];
+      else if (term === 'kroger chili powder 2.5 oz') data = [p('Kroger® Chili Powder', '2.5 oz', null)];
+      else if (term === 'chili powder') data = [p('Kroger® Chili Powder', '2.5 oz', { regular: 1.79, promo: 0 })];
+      return res.end(JSON.stringify({ data }));
+    }
     if (u.pathname.includes('search.php')) return res.end(JSON.stringify({ meals: [{ strMeal: 'Beef Tacos', strIngredient1: 'Ground beef', strMeasure1: '1 lb' }] }));
     res.statusCode = 404; res.end('{}');
   }).listen(FAKE_PORT);
@@ -142,16 +160,35 @@ test('builds a list with live Kroger sale prices', async () => {
   const r = await build('Tacos');
   const d = await r.json();
   assert.equal(r.status, 200, JSON.stringify(d));
-  assert.equal(d.items.length, 2);
+  assert.equal(d.items.length, 3, 'Sea salt is left off as a pantry staple');
   const beef = d.items[0];
+  assert.equal(beef.live.product, 'Kroger® 80/20 Ground Beef', 'not the cheaper patties');
   assert.equal(beef.live.onSale, true);
   assert.equal(beef.prices.Kroger, 9.98); // 2 packs at the $4.99 sale price
+  const chili = d.items.find(it => it.name === 'Chili powder');
+  assert.equal(chili.live?.price, 1.79, 'found on the second, simpler search');
   assert.equal(d.items[1].prices["Sam's Club"], null);
   assert.equal(d.liveKroger, true);
   assert.equal(d.krogerStore.name, 'Kroger Simpsonville');
   assert.equal(d.recipes[0].title, 'Beef Tacos');
   const saved = await (await call('/api/data')).json();
-  assert.equal(saved.latest.items.length, 2);
+  assert.equal(saved.latest.items.length, 3);
+});
+
+test('explains why Kroger prices are not live', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: { id: 'BADSTORE', name: 'Broken store' } }) });
+  let d = await (await build('Tacos')).json();
+  assert.equal(d.items.some(it => it.live), false);
+  assert.match(d.krogerStatus, /didn't load: Kroger product search failed \(400\)/);
+
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: null }) });
+  d = await (await build('Tacos')).json();
+  assert.match(d.krogerStatus, /pick your store/);
+
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: { id: '01400943', name: 'Kroger Simpsonville' } }) });
+  d = await (await build('Tacos')).json();
+  assert.equal(d.krogerStatus, null);
+  assert.ok(d.items.every(it => it.live));
 });
 
 test('retries once when Claude is overloaded', async () => {
@@ -179,6 +216,28 @@ test('home page is served', async () => {
 
 test('parsePlan tolerates extra text around the JSON', () => {
   const p = parsePlan('Here you go:\n' + JSON.stringify(goodList) + '\nEnjoy!');
-  assert.equal(p.items.length, 2);
+  assert.equal(p.items.length, 4);
   assert.equal(p.items[0].quantity, 2);
+});
+
+test('default pantry is used before the family edits it', async () => {
+  // Simulate a family that has never touched the pantry list: no saved pantry at all.
+  const file = 'data/store.json';
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+  delete saved.pantry;
+  await fs.writeFile(file, JSON.stringify(saved));
+  assert.deepEqual((await (await call('/api/data')).json()).pantry, ['Salt', 'Black pepper', 'Cooking oil']);
+  const d = await (await build('Tacos')).json();
+  assert.ok(!d.items.some(it => /salt/i.test(it.name)), 'Sea salt left off by the default pantry');
+  assert.match(claudeCalls.at(-1).messages[0].content, /Leave out these pantry staples entirely: Salt, Black pepper, Cooking oil/);
+});
+
+test('chooseProduct prefers the plain item over a cheaper different product', () => {
+  const p = (description, regular, promo = 0) => ({ description, items: [{ size: '', price: { regular, promo } }] });
+  const tomatoes = chooseProduct('Canned diced tomatoes', [p('Kroger® Diced Tomatoes with Green Chilies Original', 0.99), p('Kroger® Diced Tomatoes', 1.09)]);
+  assert.equal(tomatoes.product, 'Kroger® Diced Tomatoes');
+  const beans = chooseProduct('Canned kidney beans', [p('Kroger® Dark Red Kidney Beans', 0.95), p('Kroger® Light Red Kidney Beans', 0.89)]);
+  assert.equal(beans.price, 0.89, 'equally good matches: cheaper wins');
+  assert.equal(chooseProduct('Ground cumin', [p('Kroger® Paprika', 2.0)]), null, 'no word in common: no match');
+  assert.equal(chooseProduct('Ground cumin', [{ description: 'Kroger® Ground Cumin', items: [{ size: '1.5 oz' }] }]), null, 'no price: no match');
 });

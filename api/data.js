@@ -1,10 +1,9 @@
 // GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured }
 // POST /api/data  { favorites?: string[], pantry?: string[], krogerStore?: {id,name,address} | null }
 import { checkPasscode, readJson } from '../lib/auth.js';
-import { get, set } from '../lib/store.js';
+import { get, set, DEFAULT_PANTRY } from '../lib/store.js';
 import { krogerConfigured } from '../lib/kroger.js';
 
-const DEFAULT_PANTRY = ['Salt', 'Black pepper', 'Cooking oil'];
 const cleanList = v => (Array.isArray(v) ? v : []).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 200);
 const cleanStore = s => (s && /^[A-Za-z0-9]{1,20}$/.test(String(s.id || ''))
   ? { id: String(s.id), name: String(s.name || 'Kroger').slice(0, 80), address: String(s.address || '').slice(0, 120) }
@@ -16,7 +15,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       return res.status(200).json({
         favorites: (await get('favorites')) || [],
-        pantry: (await get('pantry')) || DEFAULT_PANTRY,
+        pantry: (await get('pantry')) ?? DEFAULT_PANTRY,
         latest: await get('latest'),
         krogerStore: process.env.KROGER_LOCATION_ID
           ? { id: process.env.KROGER_LOCATION_ID, name: 'Set in Vercel', address: '' }

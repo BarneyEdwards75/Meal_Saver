@@ -162,7 +162,7 @@ function render() {
   const storeName = plan.krogerStore?.name && plan.krogerStore.name !== 'Set in Vercel' ? plan.krogerStore.name : 'your Kroger store';
   $('priceNote').textContent = liveCount
     ? `Kroger prices are live from ${storeName} for ${liveCount} of ${plan.items.length} items, sale prices included. Other stores are estimates. Untick items you already have and the totals update.`
-    : 'Prices are estimates of typical shelf prices, not live store prices. Untick items you already have and the totals update.';
+    : (plan.krogerStatus ? plan.krogerStatus + ' ' : '') + 'Prices are estimates of typical shelf prices, not live store prices. Untick items you already have and the totals update.';
 
   const sales = plan.items.map((it, i) => ({ it, i })).filter(({ it, i }) => it.live?.onSale && !have.has(i));
   $('sales').innerHTML = sales.map(({ it }) => {
