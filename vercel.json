@@ -1,6 +1,6 @@
 {
   "functions": {
-    "api/plan.js": { "maxDuration": 60 }
+    "api/plan.js": { "maxDuration": 120 }
   },
   "headers": [
     {

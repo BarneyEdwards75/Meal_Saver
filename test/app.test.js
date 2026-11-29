@@ -21,10 +21,19 @@ const claudeReply = JSON.stringify({
 });
 
 before(async () => {
-  fake = http.createServer((req, res) => {
+  let garbledSent = false;
+  fake = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     res.setHeader('Content-Type', 'application/json');
-    if (u.pathname === '/v1/messages') return res.end(JSON.stringify({ content: [{ type: 'text', text: claudeReply }] }));
+    if (u.pathname === '/v1/messages') {
+      let body = ''; for await (const c of req) body += c;
+      // The first "Garbled" request gets a broken reply, like the real error; the retry gets a good one.
+      if (body.includes('Garbled') && !garbledSent) {
+        garbledSent = true;
+        return res.end(JSON.stringify({ content: [{ type: 'text', text: '{"items":[{"name":"12" tortillas"}]}' }] }));
+      }
+      return res.end(JSON.stringify({ content: [{ type: 'tool_use', name: 'shopping_list', input: JSON.parse(claudeReply) }] }));
+    }
     if (u.pathname === '/v1/connect/oauth2/token') return res.end(JSON.stringify({ access_token: 't', expires_in: 1800 }));
     if (u.pathname === '/v1/locations') return res.end(JSON.stringify({ data: [{ locationId: '01400943', name: 'Kroger Simpsonville', address: { addressLine1: '100 Main St', city: 'Simpsonville' } }] }));
     if (u.pathname === '/v1/products') return res.end(JSON.stringify({ data: [{ description: 'Kroger 80/20 Ground Beef', items: [{ size: '1 lb', price: { regular: 5.49, promo: 4.99 } }] }] }));
@@ -99,6 +108,13 @@ test('builds a list with live Kroger prices', async () => {
   assert.equal(d.recipes[0].title, 'Beef Tacos');
   const saved = await (await call('/api/data')).json();
   assert.equal(saved.latest.items.length, 2);
+});
+
+test('retries once when Claude sends a garbled reply', async () => {
+  const r = await call('/api/plan', { method: 'POST', body: JSON.stringify({ meals: 'Garbled tacos', servings: 6 }) });
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.equal(d.items.length, 2);
 });
 
 test('home page is served', async () => {
