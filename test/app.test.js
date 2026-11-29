@@ -26,6 +26,7 @@ before(async () => {
     res.setHeader('Content-Type', 'application/json');
     if (u.pathname === '/v1/messages') return res.end(JSON.stringify({ content: [{ type: 'text', text: claudeReply }] }));
     if (u.pathname === '/v1/connect/oauth2/token') return res.end(JSON.stringify({ access_token: 't', expires_in: 1800 }));
+    if (u.pathname === '/v1/locations') return res.end(JSON.stringify({ data: [{ locationId: '01400943', name: 'Kroger Simpsonville', address: { addressLine1: '100 Main St', city: 'Simpsonville' } }] }));
     if (u.pathname === '/v1/products') return res.end(JSON.stringify({ data: [{ description: 'Kroger 80/20 Ground Beef', items: [{ size: '1 lb', price: { regular: 5.49, promo: 4.99 } }] }] }));
     if (u.pathname.includes('search.php')) return res.end(JSON.stringify({ meals: [{ strMeal: 'Beef Tacos', strIngredient1: 'Ground beef', strMeasure1: '1 lb' }] }));
     res.statusCode = 404; res.end('{}');
@@ -46,7 +47,7 @@ before(async () => {
   await fs.rm('data', { recursive: true, force: true });
 
   app = spawn(process.execPath, ['--import', './test/tmp/fake-fetch.mjs', 'server.js'], {
-    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', KROGER_LOCATION_ID: '123', UPSTASH_REDIS_REST_URL: '', VERCEL: '' },
+    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', KROGER_LOCATION_ID: '', UPSTASH_REDIS_REST_URL: '', VERCEL: '' },
     stdio: 'pipe',
   });
   await new Promise(r => app.stdout.once('data', r));
@@ -73,6 +74,17 @@ test('favorites and pantry save and load', async () => {
   const d = await r.json();
   assert.deepEqual(d.favorites, ['Tacos', 'Chili']);
   assert.deepEqual(d.pantry, ['Salt']);
+});
+
+test('finds Kroger stores and saves the chosen one', async () => {
+  let r = await call('/api/kroger-stores?zip=40067');
+  const { stores } = await r.json();
+  assert.equal(stores[0].id, '01400943');
+  r = await call('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: stores[0] }) });
+  assert.equal(r.status, 200);
+  const d = await (await call('/api/data')).json();
+  assert.equal(d.krogerStore.name, 'Kroger Simpsonville');
+  assert.equal(d.krogerConfigured, true);
 });
 
 test('builds a list with live Kroger prices', async () => {

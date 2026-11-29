@@ -12,6 +12,7 @@ const store = {
 let code = store.get('fms-code') || '';
 let servings = Number(store.get('fms-servings')) || 6;
 let favs = [], pantry = [], plan = null, have = new Set();
+let krogerStore = null, krogerConfigured = false;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': code, ...(opts.headers || {}) } });
@@ -31,8 +32,9 @@ async function start() {
   try {
     const d = await api('/api/data');
     favs = d.favorites || []; pantry = d.pantry || [];
+    krogerStore = d.krogerStore || null; krogerConfigured = Boolean(d.krogerConfigured);
     $('login').classList.add('hide'); $('app').classList.remove('hide');
-    renderFavs(); renderPantry();
+    renderFavs(); renderPantry(); renderKroger();
     if (d.latest && Array.isArray(d.latest.items)) {
       plan = d.latest; have = new Set();
       if (!$('meals').value) $('meals').value = plan.meals || '';
@@ -85,6 +87,43 @@ $('panAdd').onclick = () => {
 };
 $('panIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('panAdd').click(); } });
 
+// ---- Kroger store ----
+function renderKroger() {
+  if (!krogerConfigured) {
+    $('krogerNow').textContent = 'Live Kroger prices are off. Add the Kroger keys in Vercel to turn them on.';
+    $('krogerPick').classList.add('hide');
+    return;
+  }
+  $('krogerPick').classList.remove('hide');
+  $('krogerNow').textContent = krogerStore
+    ? `Live prices from ${krogerStore.name}${krogerStore.address ? ', ' + krogerStore.address : ''}. Search below to change it.`
+    : 'Enter your ZIP code and pick your store to turn on live Kroger prices.';
+}
+$('findStores').onclick = async () => {
+  const zip = $('zip').value.replace(/\D/g, '');
+  if (zip.length !== 5) { $('storeList').textContent = 'Enter a 5-digit ZIP code.'; return; }
+  $('findStores').disabled = true; $('storeList').textContent = 'Searching…';
+  try {
+    const { stores } = await api(`/api/kroger-stores?zip=${zip}`);
+    $('storeList').innerHTML = stores.length
+      ? stores.map((s, i) => `<button type="button" data-s="${i}">${esc(s.name)}<span>${esc(s.address)}</span></button>`).join('')
+      : '<span class="muted">No Kroger stores found near that ZIP code.</span>';
+    $('storeList').onclick = async e => {
+      const b = e.target.closest('[data-s]'); if (!b) return;
+      krogerStore = stores[+b.dataset.s];
+      $('storeList').innerHTML = '';
+      renderKroger();
+      await saveLists({ krogerStore });
+      $('krogerNow').textContent += ' Saved.';
+    };
+  } catch (err) {
+    $('storeList').textContent = err.message || 'Could not search stores.';
+  } finally {
+    $('findStores').disabled = false;
+  }
+};
+$('zip').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('findStores').click(); } });
+
 // ---- totals ----
 const priceOf = (it, s) => { const v = it.prices && it.prices[s]; return typeof v === 'number' && v > 0 ? v : null; };
 const active = () => (plan?.items || []).filter((_, i) => !have.has(i));
@@ -120,9 +159,18 @@ function render() {
     (pair ? `<div class="plan"><span>Best two stores: ${esc(pair.a)} + ${esc(pair.b)}</span><b>${money(pair.sum)}</b></div>` : '') +
     `<div class="plan"><span>All at ${esc(best)}</span><b>${money(t[best])}</b></div>`;
   const liveCount = plan.items.filter(it => it.live).length;
+  const storeName = plan.krogerStore?.name && plan.krogerStore.name !== 'Set in Vercel' ? plan.krogerStore.name : 'your Kroger store';
   $('priceNote').textContent = liveCount
-    ? `Kroger prices are live from your Kroger store for ${liveCount} of ${plan.items.length} items (sale prices included). Other stores are estimates.`
+    ? `Kroger prices are live from ${storeName} for ${liveCount} of ${plan.items.length} items, sale prices included. Other stores are estimates. Untick items you already have and the totals update.`
     : 'Prices are estimates of typical shelf prices, not live store prices. Untick items you already have and the totals update.';
+
+  const sales = plan.items.map((it, i) => ({ it, i })).filter(({ it, i }) => it.live?.onSale && !have.has(i));
+  $('sales').innerHTML = sales.map(({ it }) => {
+    const q = it.quantity || 1;
+    const saved = (it.live.regular - it.live.price) * q;
+    return `<li><span>${esc(it.name)}<span class="amt-line">${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''} · ${money(it.live.price)} each, was ${money(it.live.regular)}${q > 1 ? ` · ${q} needed` : ''}</span></span><span class="save">Save ${money(saved)}</span></li>`;
+  }).join('');
+  $('saleCard').classList.toggle('hide', !sales.length);
 
   const cats = {};
   plan.items.forEach((it, i) => { (cats[it.category || 'Other'] = cats[it.category || 'Other'] || []).push(i); });

@@ -1,6 +1,6 @@
 // Caches the app's screens so it opens fast from the home screen.
 // API calls always go to the network.
-const CACHE = 'fms-v1';
+const CACHE = 'fms-v2';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', e => {

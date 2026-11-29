@@ -50,6 +50,13 @@ tr.have td{opacity:.4}tr.have td:first-child .nm{text-decoration:line-through}
 .amt-line{display:block;color:var(--quiet);font-size:13px}
 ul.tips{margin:0;padding-left:20px}ul.tips li{margin-bottom:6px}
 pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--rule);border-radius:12px;padding:12px;font:14px/1.5 Inter,sans-serif;margin:12px 0 0}
+.sales{list-style:none;margin:0;padding:0}
+.sales li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--rule)}
+.sales li:first-child{border-top:0}
+.sales .save{color:var(--leaf);font-weight:700;white-space:nowrap}
+.stack-list{display:grid;gap:8px;margin-top:10px}
+.stack-list button{text-align:left;padding:10px 14px;height:auto;line-height:1.35}
+.stack-list button span{display:block;font-weight:400;font-size:14px;color:var(--quiet)}
 .hide{display:none!important}
 .note{font-size:13px;color:var(--quiet);margin-top:10px}
 @media(max-width:600px){.store{grid-template-columns:6.5em minmax(0,1fr) 5em}.missing{margin-left:7.2em}table{font-size:14px}}

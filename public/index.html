@@ -55,6 +55,12 @@
       <p class="note" id="priceNote"></p>
     </section>
 
+    <section class="card hide" id="saleCard" aria-labelledby="sale-h">
+      <h2 id="sale-h">On sale at Kroger this week</h2>
+      <ul class="sales" id="sales"></ul>
+      <p class="note">Sale prices come from your Kroger store. Also check the Kroger app for digital coupons on these items before you shop.</p>
+    </section>
+
     <section class="card hide" id="listCard" aria-labelledby="list-h">
       <h2 id="list-h">Shopping list</h2>
       <div class="scroll"><table id="list"></table></div>
@@ -74,6 +80,18 @@
       <h2 id="tips-h">Deals to look for</h2>
       <ul class="tips" id="tips"></ul>
       <p class="note">Clip Kroger digital coupons in the Kroger app (new deals start Wednesdays). Use Walmart Cash or Ibotta for Walmart, not both on the same item.</p>
+    </section>
+
+    <section class="card" aria-labelledby="kroger-h">
+      <h2 id="kroger-h">Your Kroger store</h2>
+      <p class="muted" id="krogerNow" style="margin-top:-6px">Live Kroger prices are off.</p>
+      <div id="krogerPick" class="hide">
+        <div class="row">
+          <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code, like 40067" style="flex:1">
+          <button type="button" id="findStores">Find stores</button>
+        </div>
+        <div class="stack-list" id="storeList"></div>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="pan-h">

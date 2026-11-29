@@ -4,7 +4,7 @@
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { findRecipes } from '../lib/recipes.js';
 import { planWithClaude } from '../lib/claude.js';
-import { krogerReady, krogerPrice } from '../lib/kroger.js';
+import { krogerConfigured, krogerPrice } from '../lib/kroger.js';
 import { get, set, bumpDailyCount } from '../lib/store.js';
 
 const MAX_PER_DAY = Number(process.env.MAX_PLANS_PER_DAY || 20);
@@ -27,17 +27,20 @@ export default async function handler(req, res) {
     }
 
     let pantry = [];
-    try { pantry = (await get('pantry')) || []; } catch { /* no storage yet */ }
+    let krogerStore = null;
+    try { pantry = (await get('pantry')) || []; krogerStore = await get('krogerStore'); } catch { /* no storage yet */ }
+    const locationId = process.env.KROGER_LOCATION_ID || krogerStore?.id || null;
+    const live = krogerConfigured() && Boolean(locationId);
     const recipes = await findRecipes(meals);
     const plan = await planWithClaude({ meals, servings, pantry, recipes, area: process.env.HOME_AREA || 'Louisville, Kentucky' });
 
-    if (krogerReady()) {
+    if (live) {
       await Promise.all(plan.items.map(async it => {
         try {
-          const live = await krogerPrice(it.krogerSearch);
-          if (live) {
-            it.live = live;
-            it.prices.Kroger = Math.round(live.price * it.quantity * 100) / 100;
+          const found = await krogerPrice(it.krogerSearch, locationId);
+          if (found) {
+            it.live = found;
+            it.prices.Kroger = Math.round(found.price * it.quantity * 100) / 100;
           }
         } catch { /* keep the estimate */ }
       }));
@@ -48,7 +51,8 @@ export default async function handler(req, res) {
       meals: meals.join(', '),
       servings,
       recipes: recipes.map((r, i) => r ? { meal: meals[i], title: r.title, source: r.source, url: r.url } : { meal: meals[i], title: null }),
-      liveKroger: krogerReady(),
+      liveKroger: live,
+      krogerStore: live ? (krogerStore?.name ? krogerStore : { id: locationId, name: 'Kroger' }) : null,
       built: new Date().toISOString(),
     };
     try { await set('latest', result); } catch { /* no storage yet */ }
