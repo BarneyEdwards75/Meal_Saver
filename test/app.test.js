@@ -663,3 +663,9 @@ test('meal ideas found on a refresh are saved for the day', async () => {
   const again = await (await call('/api/deals', { method: 'POST', body: '{}' })).json();
   assert.equal(again.cached, true);
 });
+
+test('store choices for items are saved with the checklist', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ shop: { built: 'x', checked: [], skip: [], stores: { 'Shredded cheddar': "Sam's Club", 'Milk': 'Kroger', 'Eggs': 'Aldi', 'Rice': 'Walmart' } } }) });
+  const d = await (await call('/api/data')).json();
+  assert.deepEqual(d.shop.stores, { 'Shredded cheddar': "Sam's Club", Rice: 'Walmart' }, 'Kroger is the default, unknown stores are dropped');
+});

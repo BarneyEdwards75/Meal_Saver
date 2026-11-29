@@ -23,7 +23,11 @@ const cleanSettings = v => {
   const b = Math.round(Number(v?.weeklyBudget));
   return { weeklyBudget: Number.isFinite(b) && b >= 0 && b <= 5000 ? b : DEFAULT_SETTINGS.weeklyBudget };
 };
-const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip) });
+// stores: which store each item is bought at, by item name, when it isn't Kroger (the default).
+const OTHER_STORES = ['Walmart', "Sam's Club", 'Publix'];
+const cleanStores = v => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {})
+  .filter(([name, store]) => clean(name) && OTHER_STORES.includes(store)).slice(0, 200).map(([name, store]) => [clean(name), store]));
+const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip), stores: cleanStores(s?.stores) });
 
 export default async function handler(req, res) {
   if (!checkPasscode(req, res)) return;

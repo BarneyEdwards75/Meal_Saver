@@ -290,18 +290,25 @@ const inCart = it => shop.checked.includes(it.name);
 const active = () => (plan?.items || []).filter(it => !skipped(it));
 const aisleOf = it => (AISLES.includes(it.category) ? it.category : 'Other');
 // What an item costs at Kroger (live when matched); if Kroger doesn't usually carry it, the lowest estimate.
+// The store she buys each item at: Kroger unless she picked another one on the Shop tab.
+const storeOf = it => (STORES.includes(shop.stores?.[it.name]) ? shop.stores[it.name] : 'Kroger');
+// What an item costs at its store. Only Kroger prices are live; others are rough estimates.
+// If the store doesn't usually carry it, the lowest estimate anywhere stands in.
 function itemPrice(it) {
-  const k = priceOf(it, 'Kroger');
-  if (k !== null) return { price: k, live: Boolean(it.live) };
-  const ps = STORES.map(s => priceOf(it, s)).filter(v => v !== null);
-  return { price: ps.length ? Math.min(...ps) : 0, live: false };
+  const st = storeOf(it), v = priceOf(it, st);
+  if (v !== null) return { price: v, live: st === 'Kroger' && Boolean(it.live), store: st };
+  const ps = STORES.map(s => priceOf(it, s)).filter(x => x !== null);
+  return { price: ps.length ? Math.min(...ps) : 0, live: false, store: st };
 }
-const saleSaving = it => (it.live?.onSale ? Math.max(0, (it.live.regular - it.live.price) * (it.quantity || 1)) : 0);
+// Kroger's sale only counts when the item is bought at Kroger.
+const saleSaving = it => (it.live?.onSale && storeOf(it) === 'Kroger' ? Math.max(0, (it.live.regular - it.live.price) * (it.quantity || 1)) : 0);
+const storesUsed = items => STORES.filter(s => items.some(it => storeOf(it) === s));
 function listNumbers(items = active()) {
   const sales = items.filter(it => saleSaving(it) > 0);
   return {
     total: items.reduce((a, it) => a + itemPrice(it).price, 0),
-    live: items.filter(it => it.live).length,
+    live: items.filter(it => itemPrice(it).live).length,
+    stores: storesUsed(items),
     count: items.length,
     sale: sales.reduce((a, it) => a + saleSaving(it), 0),
     saleCount: sales.length,
@@ -323,7 +330,8 @@ function render() {
   if (!plan) return;
   const n = listNumbers();
   $('sumTotal').textContent = money(n.total);
-  $('sumWhere').textContent = n.count && n.live === n.count ? 'at Kroger' : n.live ? 'at Kroger, a few prices estimated' : 'estimated at Kroger';
+  const where = n.stores.length ? n.stores.join(n.stores.length === 2 ? ' and ' : ', ') : 'Kroger';
+  $('sumWhere').textContent = n.count && n.live === n.count ? `at ${where}` : n.live ? `at ${where}, some prices estimated` : `estimated at ${where}`;
   $('sumSale').classList.toggle('hide', !n.sale);
   $('sumSale').textContent = `Kroger sales save you ${money(n.sale)} on ${n.saleCount} item${n.saleCount === 1 ? '' : 's'} this week.`;
   const bl = budgetLine(n.total);
@@ -333,7 +341,7 @@ function render() {
   const storeName = plan.krogerStore?.name && plan.krogerStore.name !== 'Set in Vercel' ? plan.krogerStore.name : 'your Kroger store';
   const have = plan.items.length - n.count;
   $('priceNote').textContent = (n.live
-    ? `Live prices from ${storeName} for ${n.live} of ${n.count} items, sale prices included.`
+    ? `Live prices from ${storeName} for ${n.live} of ${n.count} items, sale prices included.${n.stores.some(s => s !== 'Kroger') ? ' Prices at other stores are rough estimates.' : ''}`
     : (plan.krogerStatus ? plan.krogerStatus + ' ' : '') + 'These are estimates of typical Kroger prices.')
     + (have ? ` ${have} item${have === 1 ? '' : 's'} you already have ${have === 1 ? 'isn\'t' : 'aren\'t'} counted.` : '');
   $('openList').textContent = `Open shopping list · ${n.count} item${n.count === 1 ? '' : 's'}`;
@@ -355,16 +363,20 @@ const savingsLinks = stores => FMS.SAVINGS.filter(x => !stores || stores.include
 // ---------------------------------------------------------------- shop (the list, built for the store aisle)
 function itemRow(it, i, done) {
   const p = itemPrice(it);
-  const hint = FMS.cheaperElsewhere(it, STORES, priceOf);
+  const st = storeOf(it);
+  const hint = st === 'Kroger' ? FMS.cheaperElsewhere(it, STORES, priceOf) : null;
   const hintText = !hint ? '' : hint.gap === null ? `Kroger may not carry this. Try ${hint.store}.` : `Often cheaper at ${hint.store}`;
+  // Short labels so the picker fits on a phone: "Kroger · $9.98", "Sam's · $3.50 est.", "Publix · no price".
+  const opt = s => { const v = priceOf(it, s); const label = v === null ? `${short(s)} · no price` : `${short(s)} · ${money(v)}${s === 'Kroger' && it.live ? '' : ' est.'}`; return `<option value="${esc(s)}"${s === st ? ' selected' : ''}>${esc(label)}</option>`; };
+  const picker = done ? `<span class="amt-line">At ${esc(st)}</span>` : `<span class="storepick"><select data-store="${i}" aria-label="Store for ${esc(it.name)}">${STORES.map(opt).join('')}</select></span>`;
   const checks = STORES.filter(s => priceOf(it, s) !== null).map(s => storeLink(s, it, short(s))).join('');
   return `<li class="it${done ? ' done' : ''}">
     <label class="tap"><input type="checkbox" data-n="${i}" ${done ? 'checked' : ''} aria-label="${esc(it.name)} in the cart">
-      <span class="txt"><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}</span>${hintText && !done ? `<span class="hint">${esc(hintText)}</span>` : ''}${done ? '' : `<button type="button" class="linkish" data-more="${i}" aria-expanded="false" aria-controls="more-${i}">Check prices &amp; coupons</button>`}</span>
+      <span class="txt"><span class="nm">${esc(it.name)}</span><span class="amt-line">${esc(it.amount)}${it.meals?.length ? ' · ' + esc(it.meals.join(', ')) : ''}</span>${picker}${hintText && !done ? `<span class="hint">${esc(hintText)}</span>` : ''}${done ? '' : `<button type="button" class="linkish" data-more="${i}" aria-expanded="false" aria-controls="more-${i}">Check prices &amp; coupons</button>`}</span>
       <span class="pr">${money(p.price)}${it.live?.onSale ? '<span class="tag">Sale</span>' : ''}${p.live ? '' : '<span class="est">est.</span>'}</span></label>
     <button type="button" class="more" data-more="${i}" aria-expanded="false" aria-controls="more-${i}" aria-label="Prices, coupons and more for ${esc(it.name)}">⋯</button>
     <div class="morebox hide" id="more-${i}">
-      ${it.live ? `<p>Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ` · on sale, was ${money(it.live.regular)}` : ''}</p>` : ''}
+      ${it.live && st === 'Kroger' ? `<p>Kroger item: ${esc(it.live.product)}${it.live.size ? ', ' + esc(it.live.size) : ''}${it.live.onSale ? ` · on sale, was ${money(it.live.regular)}` : ''}</p>` : ''}
       ${hint && hint.gap !== null ? `<p>Rough estimate at ${esc(hint.store)}: about ${money(hint.price)}. Check the real price before you go.</p>` : ''}
       <p class="checks">Check price: ${checks}</p>
       <p class="checks">Coupons: ${couponLinks(it)}</p>
@@ -378,13 +390,24 @@ function renderShop() {
   $('shopSub').textContent = `For: ${meals}. Tap items as they go in the cart.`;
   const rows = plan.items.map((it, i) => ({ it, i }));
   const act = rows.filter(x => !skipped(x.it));
-  $('shopGroups').innerHTML = AISLES.map(a => {
-    const xs = act.filter(x => aisleOf(x.it) === a);
-    if (!xs.length) return '';
-    const todo = xs.filter(x => !inCart(x.it)), done = xs.filter(x => inCart(x.it));
+  // One section per store (when more than one is used), each grouped by aisle.
+  const used = storesUsed(act.map(x => x.it));
+  const aisleCards = xs => AISLES.map(a => {
+    const ys = xs.filter(x => aisleOf(x.it) === a);
+    if (!ys.length) return '';
+    const todo = ys.filter(x => !inCart(x.it)), done = ys.filter(x => inCart(x.it));
     return `<section class="card aisle-card"><h2>${esc(a)} <span class="count">${todo.length ? `${todo.length} left` : 'all in the cart'}</span></h2><ul class="aisle">${
       todo.map(x => itemRow(x.it, x.i, false)).join('') + done.map(x => itemRow(x.it, x.i, true)).join('')}</ul></section>`;
   }).join('');
+  $('shopGroups').innerHTML = used.length > 1
+    ? used.map(st => {
+      const xs = act.filter(x => storeOf(x.it) === st);
+      const sum = xs.reduce((a, x) => a + itemPrice(x.it).price, 0);
+      const left = xs.filter(x => !inCart(x.it)).length;
+      return `<div class="store-block" data-store-block="${esc(st)}"><h2 class="store-h">${esc(st)} <span class="count">${xs.length} item${xs.length === 1 ? '' : 's'} · ${st === 'Kroger' ? '' : 'about '}${money(sum)}${left ? '' : ' · done'}</span></h2>${
+        savingsLinks([st]) ? `<div class="coupons small">${savingsLinks([st])}</div>` : ''}${aisleCards(xs)}</div>`;
+    }).join('')
+    : aisleCards(act);
   const have = rows.filter(x => skipped(x.it));
   $('haveCard').classList.toggle('hide', !have.length);
   $('haveTitle').textContent = `Already have (${have.length})`;
@@ -411,11 +434,12 @@ function renderShop() {
     ].filter(Boolean).join(' ');
   }
 
-  const compare = FMS.worthComparing(active(), STORES, priceOf);
+  const compare = FMS.worthComparing(active().filter(it => storeOf(it) === 'Kroger'), STORES, priceOf);
   $('compareBox').classList.toggle('hide', !compare.length);
   $('gaps').innerHTML = compare.map(({ item, hint }) => `<li><span><span class="nm">${esc(item.name)}</span>` +
     `<span class="where">Kroger ${money(priceOf(item, 'Kroger'))}${item.live ? '' : ' (est.)'} · often cheaper at ${esc(hint.store)} (rough estimate ${money(hint.price)})</span>` +
-    `<span class="checks">Check: ${storeLink(hint.store, item, short(hint.store))}${storeLink('Kroger', item, 'Kroger')}</span></span></li>`).join('');
+    `<span class="checks">Check: ${storeLink(hint.store, item, short(hint.store))}${storeLink('Kroger', item, 'Kroger')}</span>` +
+    `<button type="button" class="move" data-move="${plan.items.indexOf(item)}" data-to="${esc(hint.store)}">Buy at ${esc(short(hint.store))}</button></span></li>`).join('');
   const targets = FMS.couponTargets(active(), STORES, priceOf);
   $('couponTargets').textContent = targets.length ? `Worth a coupon search first (your priciest items): ${targets.map(it => FMS.cleanName(it.name)).join(', ')}.` : '';
   $('couponLinks').innerHTML = savingsLinks();
@@ -425,7 +449,20 @@ function renderShop() {
   $('beforeSub').textContent = compare.length ? `${compare.length} price${compare.length === 1 ? '' : 's'} worth comparing, plus coupons` : 'Coupons and weekly ads';
 }
 const nameAt = i => plan.items[+i].name;
+function setStore(i, store) {
+  const name = nameAt(i);
+  shop.stores = { ...(shop.stores || {}) };
+  if (store === 'Kroger') delete shop.stores[name]; else shop.stores[name] = store;
+  render(); saveSoon('shop', { shop }, 400);
+}
+$('gaps').onclick = e => {
+  const b = e.target.closest('[data-move]'); if (!b) return;
+  setStore(b.dataset.move, b.dataset.to);
+  toast(`${nameAt(b.dataset.move)} moved to ${b.dataset.to}.`, { undo: () => setStore(b.dataset.move, 'Kroger') });
+};
 $('shopGroups').onchange = e => {
+  const sel = e.target.closest('[data-store]');
+  if (sel) { setStore(sel.dataset.store, sel.value); return; }
   const c = e.target.closest('[data-n]'); if (!c) return;
   const name = nameAt(c.dataset.n);
   shop.checked = c.checked ? [...new Set([...shop.checked, name])] : shop.checked.filter(n => n !== name);
@@ -458,10 +495,14 @@ $('haveList').onclick = e => {
 };
 $('clearChecks').onclick = () => { shop.checked = []; renderShop(); save({ shop }); };
 $('copy').onclick = async () => {
-  const text = AISLES.map(a => {
-    const its = active().filter(it => aisleOf(it) === a && !inCart(it));
+  const byAisle = items => AISLES.map(a => {
+    const its = items.filter(it => aisleOf(it) === a && !inCart(it));
     return its.length ? `${a}\n` + its.map(it => `- ${it.name}, ${it.amount}`).join('\n') : '';
   }).filter(Boolean).join('\n\n');
+  const used = storesUsed(active());
+  const text = used.length > 1
+    ? used.map(st => { const t = byAisle(active().filter(it => storeOf(it) === st)); return t ? `${st.toUpperCase()}\n\n${t}` : ''; }).filter(Boolean).join('\n\n')
+    : byAisle(active());
   try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; }
   catch { $('copy').textContent = 'Copy not allowed here'; }
   setTimeout(() => { $('copy').textContent = 'Copy list'; }, 2000);

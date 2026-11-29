@@ -227,3 +227,11 @@ details.info.inline{display:inline-block;margin:0 0 0 6px}
 
 @media(prefers-reduced-motion:reduce){.steps li.now::before{animation:none;border-top-color:var(--accent)}.done-card:not(.hide){animation:none}.tabs button svg{transition:none}}
 .it .linkish{display:inline-block;border:0;background:none;padding:6px 0 0;min-height:0;height:auto;font:600 14px Inter,sans-serif;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+/* store picker and store sections */
+.storepick{display:block;margin-top:6px}
+.storepick select{min-height:36px;padding:0 28px 0 10px;font:500 14px Inter,sans-serif;border-radius:10px;width:auto;min-width:11.5em;max-width:100%}
+.store-h{font:700 26px Outfit,sans-serif;margin:24px 0 8px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.store-block:first-child .store-h{margin-top:4px}
+.store-h .count{font:500 14px Inter,sans-serif;color:var(--quiet)}
+.store-block > .coupons.small{margin:0 0 12px}
+.gaps .move{min-height:36px;font-size:14px;margin-top:6px}
