@@ -59,9 +59,12 @@ function fakeClaude(body, res) {
     return reply(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
   }
   if (prompt.includes('on sale this week at')) {
+    // Like the real model: answers with the [numbers] of the sale items, and sometimes a number
+    // that isn't on the list or a retyped name, which must not count.
+    const num = (prompt.match(/\[(\d+)\][^\n]*Chicken Breast/) || [])[1];
     return reply(200, { model: req.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ meals: [
-      { name: 'Chicken fajitas', description: 'Sheet-pan fajitas.', sale_items: ['Kroger® Boneless Skinless Chicken Breasts'], other_ingredients: ['tortillas', 'peppers'] },
-      { name: 'Mystery stew', description: 'Uses nothing on sale.', sale_items: ['Not a real product'], other_ingredients: [] },
+      { name: 'Chicken fajitas', description: 'Sheet-pan fajitas.', sale_items: [Number(num), Number(num)], other_ingredients: ['tortillas', 'peppers'] },
+      { name: 'Mystery stew', description: 'Uses nothing on sale.', sale_items: [99], other_ingredients: [] },
     ] }) }] });
   }
   // Like the real model: at the default (high) effort, thinking eats the token budget on a full week.
@@ -316,6 +319,9 @@ test('meals from deals use real Kroger sale items and are saved for the day', as
   assert.ok(d.sales.some(s => s.product === 'Kroger® Boneless Skinless Chicken Breasts' && s.price === 6.99));
   assert.ok(d.sales.every(s => s.price < s.regular), 'only items actually on sale');
   assert.deepEqual(d.meals.map(m => m.name), ['Chicken fajitas'], 'meals that use no real sale item are dropped');
+  assert.deepEqual(d.meals[0].saleItems, ['Kroger® Boneless Skinless Chicken Breasts'], 'item numbers map back to the real names, once each');
+  const dealPrompt = claudeCalls.at(-1).messages[0].content;
+  assert.match(dealPrompt, /^\[1\] /m, 'sale items are numbered');
   assert.equal(d.meals[0].saving, 3, 'saving comes from Kroger\'s own sale and regular prices');
   assert.match(d.meals[0].image, /^https:\/\//, 'each meal gets a photo when one is found');
   assert.equal(claudeCalls.length, before + 1);
@@ -646,4 +652,14 @@ test('recipes for a deal meal search around its sale ingredient, then by name al
   const calls = spoonCalls.slice(n).filter(c => c.startsWith('/recipes/complexSearch'));
   assert.equal(calls.length, 2);
   assert.doesNotMatch(calls[1], /includeIngredients/);
+});
+
+test('meal ideas found on a refresh are saved for the day', async () => {
+  const { suggestMealsFromSales } = await import('../lib/claude.js');
+  assert.equal(typeof suggestMealsFromSales, 'function');
+  // Uses the real deals endpoint: a refresh that finds meals is saved; an empty one would not be.
+  const d = await (await call('/api/deals', { method: 'POST', body: JSON.stringify({ refresh: true }) })).json();
+  assert.ok(d.meals.length >= 1);
+  const again = await (await call('/api/deals', { method: 'POST', body: '{}' })).json();
+  assert.equal(again.cached, true);
 });

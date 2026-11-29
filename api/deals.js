@@ -34,7 +34,8 @@ export default async function handler(req, res) {
     const day = new Date().toISOString().slice(0, 10);
     const cacheKey = `deals:${locationId}:${day}`;
     if (!body.refresh) {
-      try { const cached = await get(cacheKey); if (cached) return res.status(200).json({ ...cached, cached: true }); } catch { /* no storage */ }
+      // A saved result with no meal ideas isn't worth keeping: try again.
+      try { const cached = await get(cacheKey); if (cached?.meals?.length) return res.status(200).json({ ...cached, cached: true }); } catch { /* no storage */ }
     }
 
     let count = 0;
@@ -54,7 +55,7 @@ export default async function handler(req, res) {
     const pics = await mealImages(meals.map(m => m.name));
     meals.forEach((m, i) => { m.image = pics[i]; });
     const result = { sales, meals, storeName, built: new Date().toISOString() };
-    try { await set(cacheKey, result); } catch { /* no storage */ }
+    if (meals.length) { try { await set(cacheKey, result); } catch { /* no storage */ } }
     res.status(200).json(result);
   } catch (e) {
     console.error('deals failed:', e.stack || e);
