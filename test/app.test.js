@@ -173,7 +173,7 @@ before(async () => {
   await fs.rm('data', { recursive: true, force: true });
 
   app = spawn(process.execPath, ['--import', './test/tmp/fake-fetch.mjs', 'server.js'], {
-    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', PHOTO_GAP_MS: '0', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
+    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', PHOTO_GAP_MS: '0', MAX_PLANS_PER_DAY: '500', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
     stdio: 'pipe',
   });
   await new Promise(r => app.stdout.once('data', r));
@@ -668,4 +668,60 @@ test('store choices for items are saved with the checklist', async () => {
   await call('/api/data', { method: 'POST', body: JSON.stringify({ shop: { built: 'x', checked: [], skip: [], stores: { 'Shredded cheddar': "Sam's Club", 'Milk': 'Kroger', 'Eggs': 'Aldi', 'Rice': 'Walmart' } } }) });
   const d = await (await call('/api/data')).json();
   assert.deepEqual(d.shop.stores, { 'Shredded cheddar': "Sam's Club", Rice: 'Walmart' }, 'Kroger is the default, unknown stores are dropped');
+});
+
+// ---------------------------------------------------------------- weekly staples
+test('weekly staples are saved, cleaned and added to every list', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ staples: [{ name: 'Milk', amount: '2 gallons' }, { name: 'milk', amount: 'dupe' }, { name: '  ' }, { name: 'Bread' }] }) });
+  const d = await (await call('/api/data')).json();
+  assert.deepEqual(d.staples, [{ name: 'Milk', amount: '2 gallons' }, { name: 'Bread', amount: '' }]);
+  let before = claudeCalls.length;
+  let r = await build('Tacos');
+  assert.equal(r.status, 200);
+  const prompt = claudeCalls.slice(before).at(-1).messages[0].content;
+  assert.match(prompt, /Weekly staples the family buys every week/);
+  assert.match(prompt, /- Milk \(2 gallons a week\)/);
+  assert.match(prompt, /- Bread \(enough for 6 people for a week\)/);
+  assert.match(prompt, /use "Weekly staples" in meals/);
+  // A list of just staples, with no dinners, still builds.
+  before = claudeCalls.length;
+  r = await call('/api/plan', { method: 'POST', body: JSON.stringify({ meals: [], servings: 6 }) });
+  assert.equal(r.status, 200);
+  assert.match(claudeCalls.at(-1).messages[0].content, /No dinners this week\./);
+  // Turned off for one list: left out, and with no dinners there's nothing to build.
+  before = claudeCalls.length;
+  r = await call('/api/plan', { method: 'POST', body: JSON.stringify({ meals: ['Tacos'], servings: 6, staples: false }) });
+  assert.doesNotMatch(claudeCalls.at(-1).messages[0].content, /Weekly staples the family buys/);
+  r = await call('/api/plan', { method: 'POST', body: JSON.stringify({ meals: [], servings: 6, staples: false }) });
+  assert.equal(r.status, 400);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ staples: [] }) });
+});
+
+test('the week keeps its start date, and the list says which week it is for', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ week: { days: { Mon: 'Tacos' }, start: '2026-11-30', servings: 6 } }) });
+  let d = await (await call('/api/data')).json();
+  assert.equal(d.week.start, '2026-11-30');
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ week: { days: { Mon: 'Tacos' }, start: 'next tuesday', servings: 6 } }) });
+  d = await (await call('/api/data')).json();
+  assert.equal(d.week.start, null, 'a bad date is dropped');
+  const r = await call('/api/plan', { method: 'POST', body: JSON.stringify({ meals: ['Tacos'], servings: 6, weekStart: '2026-11-30' }) });
+  assert.equal((await r.json()).weekStart, '2026-11-30');
+});
+
+test('the daily limit explains itself and says when it starts over', async () => {
+  const file = 'data/store.json';
+  const all = JSON.parse(await fs.readFile(file, 'utf8'));
+  const key = `count:${new Date().toISOString().slice(0, 10)}`;
+  const was = all[key];
+  all[key] = 10_000;
+  await fs.writeFile(file, JSON.stringify(all));
+  const r = await build('Tacos');
+  const d = await r.json();
+  assert.equal(r.status, 429);
+  assert.match(d.error, /today's limit of 500 lists/);
+  assert.ok(new Date(d.resetsAt) > new Date(), 'resets in the future');
+  assert.equal(new Date(d.resetsAt).getUTCHours(), 0, 'at midnight UTC');
+  const after = JSON.parse(await fs.readFile(file, 'utf8'));
+  after[key] = was ?? 0;
+  await fs.writeFile(file, JSON.stringify(after));
 });

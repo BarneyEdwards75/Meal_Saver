@@ -1,5 +1,5 @@
-// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes, settings, lastWeek }
-// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop?, settings?, lastWeek? }  (only the keys sent are saved)
+// GET  /api/data  -> { favorites, pantry, latest, krogerStore, krogerConfigured, week, shop, recipes, settings, lastWeek, staples }
+// POST /api/data  { favorites?, pantry?, krogerStore?, week?, shop?, settings?, lastWeek?, staples? }  (only the keys sent are saved)
 import { checkPasscode, readJson } from '../lib/auth.js';
 import { get, set, DEFAULT_PANTRY } from '../lib/store.js';
 import { krogerConfigured } from '../lib/kroger.js';
@@ -15,7 +15,8 @@ const cleanStore = s => (s && /^[A-Za-z0-9]{1,20}$/.test(String(s.id || ''))
 const cleanWeek = w => {
   const days = Object.fromEntries(DAYS.map(d => [d, clean(w?.days?.[d])]));
   const recipes = Object.fromEntries(DAYS.filter(d => days[d] && /^[a-z0-9]{6,16}$/.test(String(w?.recipes?.[d] || ''))).map(d => [d, w.recipes[d]]));
-  return { days, recipes, servings: Math.min(20, Math.max(1, Number(w?.servings) || 6)) };
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(String(w?.start || '')) ? w.start : null; // the week's Monday
+  return { days, recipes, start, servings: Math.min(20, Math.max(1, Number(w?.servings) || 6)) };
 };
 // weeklyBudget: whole dollars, 0 turns the comparison off. 230 is the $1,000 monthly target spread over a month.
 export const DEFAULT_SETTINGS = { weeklyBudget: 230 };
@@ -27,6 +28,12 @@ const cleanSettings = v => {
 const OTHER_STORES = ['Walmart', "Sam's Club", 'Publix'];
 const cleanStores = v => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {})
   .filter(([name, store]) => clean(name) && OTHER_STORES.includes(store)).slice(0, 200).map(([name, store]) => [clean(name), store]));
+// The "Buy every week" list: [{ name, amount }], amount optional ("2 gallons").
+const cleanStaples = v => (Array.isArray(v) ? v : [])
+  .map(x => ({ name: clean(x?.name, 60), amount: clean(x?.amount, 40) }))
+  .filter(x => x.name)
+  .filter((x, i, a) => a.findIndex(y => y.name.toLowerCase() === x.name.toLowerCase()) === i)
+  .slice(0, 40);
 const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip), stores: cleanStores(s?.stores) });
 
 export default async function handler(req, res) {
@@ -46,6 +53,7 @@ export default async function handler(req, res) {
         recipes: (await get('recipes')) || [],
         settings: (await get('settings')) || DEFAULT_SETTINGS,
         lastWeek: await get('lastWeek'),
+        staples: (await get('staples')) || [],
       });
     }
     if (req.method === 'POST') {
@@ -56,6 +64,7 @@ export default async function handler(req, res) {
       if ('week' in body) await set('week', cleanWeek(body.week));
       if ('shop' in body) await set('shop', cleanShop(body.shop));
       if ('settings' in body) await set('settings', cleanSettings(body.settings));
+      if ('staples' in body) await set('staples', cleanStaples(body.staples));
       if ('lastWeek' in body) await set('lastWeek', body.lastWeek ? cleanWeek(body.lastWeek) : null);
       return res.status(200).json({ ok: true });
     }

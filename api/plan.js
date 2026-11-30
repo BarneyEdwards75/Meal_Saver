@@ -7,7 +7,7 @@ import { findRecipes } from '../lib/recipes.js';
 import { loadBox } from './recipes.js';
 import { planWithClaude, STORES } from '../lib/claude.js';
 import { krogerConfigured, krogerPrice } from '../lib/kroger.js';
-import { get, set, bumpDailyCount, DEFAULT_PANTRY } from '../lib/store.js';
+import { get, set, bumpDailyCount, countResetsAt, DEFAULT_PANTRY } from '../lib/store.js';
 import { forFamily } from '../lib/errors.js';
 
 const MAX_PER_DAY = Number(process.env.MAX_PLANS_PER_DAY || 20);
@@ -56,14 +56,17 @@ export default async function handler(req, res) {
     const body = await readJson(req);
     const entries = parseMealEntries(body.meals);
     const meals = entries.map(m => m.name);
-    if (!meals.length) return res.status(400).json({ error: 'Add at least one meal.' });
+    // Weekly staples (the "Buy every week" list) come along unless the family turned them off for this list.
+    let staples = [];
+    if (body.staples !== false) { try { staples = (await get('staples')) || []; } catch { /* no storage yet */ } }
+    if (!meals.length && !staples.length) return res.status(400).json({ error: 'Add at least one meal.' });
     const servings = Math.min(20, Math.max(1, Number(body.servings) || 6));
 
     // Storage problems shouldn't block building a list: skip the counter and saving if it fails.
     let count = 0;
     try { count = await bumpDailyCount(); } catch { /* no storage yet */ }
     if (count > MAX_PER_DAY) {
-      return res.status(429).json({ error: `Daily limit of ${MAX_PER_DAY} lists reached. Try again tomorrow.` });
+      return res.status(429).json({ error: `You've reached today's limit of ${MAX_PER_DAY} lists, which keeps the Claude bill in check.`, resetsAt: countResetsAt() });
     }
 
     let pantry = DEFAULT_PANTRY;
@@ -78,8 +81,9 @@ export default async function handler(req, res) {
     const recipes = chosen.map((r, i) => r
       ? { meal: meals[i], chosen: true, title: r.title, servings: r.servings, url: r.url, source: r.source || 'Your recipe box', ingredients: r.ingredients }
       : looked.shift());
-    const plan = await planWithClaude({ meals, servings, pantry, recipes, area: process.env.HOME_AREA || 'Louisville, Kentucky' });
-    plan.items = plan.items.filter(it => !isPantryItem(it.name, pantry)); // in case Claude includes one anyway
+    const plan = await planWithClaude({ meals, servings, pantry, recipes, staples, area: process.env.HOME_AREA || 'Louisville, Kentucky' });
+    const staple = it => staples.some(x => plainWords(it.name).join(' ').includes(plainWords(x.name).join(' ')));
+    plan.items = plan.items.filter(it => staple(it) || !isPantryItem(it.name, pantry)); // in case Claude includes a pantry item anyway
 
     // Why Kroger prices are or aren't live, shown under the totals in the app.
     let krogerStatus;
@@ -109,6 +113,7 @@ export default async function handler(req, res) {
 
     const result = {
       ...plan,
+      weekStart: /^\d{4}-\d{2}-\d{2}$/.test(String(body.weekStart || '')) ? body.weekStart : null,
       meals,
       servings,
       recipes: recipes.map((r, i) => r ? { meal: meals[i], title: r.title, source: r.source, url: r.url, chosen: Boolean(r.chosen) } : { meal: meals[i], title: null }),

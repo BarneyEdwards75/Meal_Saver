@@ -235,3 +235,10 @@ details.info.inline{display:inline-block;margin:0 0 0 6px}
 .store-h .count{font:500 14px Inter,sans-serif;color:var(--quiet)}
 .store-block > .coupons.small{margin:0 0 12px}
 .gaps .move{min-height:36px;font-size:14px;margin-top:6px}
+/* which week */
+.weekbar{display:flex;align-items:center;gap:10px;margin:2px 0 8px}
+.weekbar .wk{display:flex;flex-direction:column;line-height:1.25;min-width:9.5em;text-align:center}
+.weekbar .wk b{font:700 19px Outfit,sans-serif}
+.weekbar .icon{font-size:24px;line-height:1}
+.day .dname small.date{color:var(--quiet);text-transform:none;letter-spacing:0;font-weight:500;font-size:13px}
+.day.today .dname small.date{color:var(--accent);text-transform:uppercase;letter-spacing:.04em;font-weight:700;font-size:12px}

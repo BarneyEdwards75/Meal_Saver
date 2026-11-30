@@ -38,12 +38,21 @@
 
     <!-- ===================== PLAN ===================== -->
     <section id="view-plan" role="tabpanel" aria-labelledby="tab-plan">
-      <div class="titlerow"><h1>This week's dinners</h1><button type="button" class="icon" id="openSettings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+      <div class="titlerow"><h1>Dinner plan</h1><button type="button" class="icon" id="openSettings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+      <div class="weekbar">
+        <button type="button" class="icon" id="prevWeek" aria-label="Earlier week">‹</button>
+        <span class="wk"><b id="weekLabel"></b><span class="muted" id="weekTag"></span></span>
+        <button type="button" class="icon" id="nextWeek" aria-label="Later week">›</button>
+      </div>
       <p class="sub">Fill in the days you're cooking. Skip the rest. Then build one shopping list for the week.</p>
 
       <section class="card" aria-label="Meals by day">
         <div class="days" id="days"></div>
         <div class="row" id="favs" style="margin-top:12px"></div>
+        <div class="row hide" id="staplesRow" style="margin-top:10px;gap:6px 14px">
+          <label class="toggle"><input type="checkbox" id="useStaples" checked> <span id="staplesLabel">Add weekly staples</span></label>
+          <button type="button" class="link" id="editStaples" style="min-height:32px">Edit</button>
+        </div>
         <div class="row" style="margin-top:14px;justify-content:space-between">
           <div class="step" aria-label="Servings"><span class="muted">Servings</span>
             <button type="button" id="minus" aria-label="Fewer servings">−</button><b id="serv">6</b>
@@ -64,7 +73,7 @@
       </section>
 
       <section class="card hide" id="results" aria-labelledby="sum-h">
-        <h2 id="sum-h">This week's list</h2>
+        <h2 id="sum-h">Shopping list</h2>
         <p class="big"><b id="sumTotal">$0.00</b> <span class="muted" id="sumWhere">at Kroger</span></p>
         <p class="saveline hide" id="sumSale"></p>
         <div class="budget" id="budgetBox">
@@ -119,6 +128,18 @@
           <input id="panIn" placeholder="Add an item, like salt" style="flex:1">
           <button type="button" id="panAdd">Add</button>
         </div>
+      </section>
+
+      <section class="card" aria-labelledby="stap-h" id="staplesCard">
+        <h2 id="stap-h"><span class="num hide">5</span>Buy every week</h2>
+        <p class="muted" style="margin-top:-6px">Breakfast, lunch and household basics. They're added to every shopping list, priced like everything else.</p>
+        <div class="row" id="staples"></div>
+        <div class="row" style="margin-top:10px">
+          <input id="stapleName" maxlength="60" placeholder="Item, like milk" aria-label="Item to buy every week" style="flex:2 1 140px">
+          <input id="stapleAmt" maxlength="40" placeholder="How much?" aria-label="How much a week, like 2 gallons" style="flex:1 1 120px">
+          <button type="button" id="stapleAdd">Add</button>
+        </div>
+        <div class="row" id="stapleIdeas" style="margin-top:10px"></div>
       </section>
 
       <button type="button" class="go wide hide" id="startPlanning">Start planning your week</button>

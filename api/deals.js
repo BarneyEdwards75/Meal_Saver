@@ -5,7 +5,7 @@ import { checkPasscode, readJson } from '../lib/auth.js';
 import { forFamily } from '../lib/errors.js';
 import { suggestMealsFromSales } from '../lib/claude.js';
 import { krogerConfigured, findSaleItems } from '../lib/kroger.js';
-import { get, set, bumpDailyCount, DEFAULT_PANTRY } from '../lib/store.js';
+import { get, set, bumpDailyCount, countResetsAt, DEFAULT_PANTRY } from '../lib/store.js';
 import { mealImage } from '../lib/recipes.js';
 
 const MAX_PER_DAY = Number(process.env.MAX_PLANS_PER_DAY || 20);
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
 
     let count = 0;
     try { count = await bumpDailyCount(); } catch { /* no storage yet */ }
-    if (count > MAX_PER_DAY) return res.status(429).json({ error: `Daily limit of ${MAX_PER_DAY} reached. Try again tomorrow.` });
+    if (count > MAX_PER_DAY) return res.status(429).json({ error: `You've reached today's limit of ${MAX_PER_DAY} requests, which keeps the Claude bill in check.`, resetsAt: countResetsAt() });
 
     const sales = await findSaleItems(locationId);
     if (!sales.length) return res.status(200).json({ sales: [], meals: [], built: new Date().toISOString(), note: 'No sales found on everyday staples at your Kroger right now.' });

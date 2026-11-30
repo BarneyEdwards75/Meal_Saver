@@ -19,11 +19,16 @@ let deals = null;
 let recipeBox = [], found = [];
 let settings = { weeklyBudget: 230 };
 let lastWeek = null;
+let staples = [];
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': code, ...(opts.headers || {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.status = res.status; e.detail = data.detail || null; throw e; }
+  if (!res.ok) {
+    let msg = data.error || `Error ${res.status}`;
+    if (data.resetsAt) msg += ` It starts over at ${new Date(data.resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} today.`;
+    const e = new Error(msg); e.status = res.status; e.detail = data.detail || null; throw e;
+  }
   return data;
 }
 const save = body => api('/api/data', { method: 'POST', body: JSON.stringify(body) }).catch(() => { $('status').textContent = 'Could not save. Check the connection.'; });
@@ -87,9 +92,10 @@ async function start() {
     recipeBox = d.recipes || [];
     settings = d.settings || settings;
     lastWeek = d.lastWeek || null;
+    staples = d.staples || [];
     shop = d.shop || shop;
     $('login').classList.add('hide'); $('app').classList.remove('hide');
-    renderDays(); renderFavs(); renderPantry(); renderKroger();
+    renderDays(); renderFavs(); renderPantry(); renderKroger(); renderStaples();
     $('serv').textContent = week.servings || 6;
     if (d.latest && Array.isArray(d.latest.items)) {
       plan = d.latest;
@@ -121,13 +127,40 @@ const boxRecipe = id => recipeBox.find(r => r.id === id) || null;
 function renderDays() {
   $('days').innerHTML = DAYS.map(([k, label]) => {
     const r = boxRecipe(week.recipes?.[k]);
-    const today = k === todayKey();
-    return `<label class="day${today ? ' today' : ''}"><span class="dname">${label}${today ? '<small>Today</small>' : ''}</span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ''}Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span><button type="button" class="pick" data-pick="${k}" aria-label="Choose a dinner for ${label}">${PICK_ICON}</button></label>`;
+    const i = DAYS.findIndex(([d]) => d === k), date = dayDate(i);
+    const today = sameDay(date, new Date());
+    return `<label class="day${today ? ' today' : ''}"><span class="dname">${label}<small class="date">${today ? 'Today' : fmtDay(date)}</small></span><span class="dayin"><input data-day="${k}" maxlength="80" placeholder="No dinner planned" value="${esc(week.days[k] || '')}">${r ? `<span class="linked">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ''}Uses your saved recipe${r.servings ? `, scaled from ${r.servings} servings` : ''}</span>` : ''}</span><button type="button" class="pick" data-pick="${k}" aria-label="Choose a dinner for ${label}">${PICK_ICON}</button></label>`;
   }).join('');
   renderRepeat();
+  renderWeekBar();
 }
 const PICK_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-const todayKey = () => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()];
+// ---- which week: week.start is that week's Monday (YYYY-MM-DD, local time)
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fromIso = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const sameDay = (a, b) => isoDay(a) === isoDay(b);
+const fmtDay = d => d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+const addDays = (s, n) => { const d = fromIso(s); d.setDate(d.getDate() + n); return isoDay(d); };
+// This week's Monday; on Saturday and Sunday, the coming Monday (that's when the planning happens).
+function upcomingMonday() {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const sinceMon = (t.getDay() + 6) % 7;
+  t.setDate(t.getDate() - sinceMon + (sinceMon >= 5 ? 7 : 0));
+  return isoDay(t);
+}
+const weekStart = () => week.start || upcomingMonday();
+const dayDate = i => fromIso(addDays(weekStart(), i));
+const weekRange = start => `${fmtDay(fromIso(start))} – ${fmtDay(fromIso(addDays(start, 6)))}`;
+function renderWeekBar() {
+  $('weekLabel').textContent = weekRange(weekStart());
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const thisMon = isoDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 6) % 7)));
+  const diff = Math.round((fromIso(weekStart()) - fromIso(thisMon)) / 864e5 / 7);
+  $('weekTag').textContent = diff === 0 ? 'This week' : diff === 1 ? 'Next week' : diff === -1 ? 'Last week' : '';
+}
+function moveWeek(n) { week.start = addDays(weekStart(), 7 * n); renderDays(); save({ week }); }
+$('prevWeek').onclick = () => moveWeek(-1);
+$('nextWeek').onclick = () => moveWeek(1);
 const hasMeals = w => Boolean(w && Object.values(w.days || {}).some(v => String(v || '').trim()));
 function renderRepeat() { $('repeatWeek').classList.toggle('hide', !(hasMeals(lastWeek) && !hasMeals(week))); }
 
@@ -194,16 +227,17 @@ $('newWeek').onclick = () => {
   if (!hasMeals(week)) { $('status').textContent = 'The week is already empty.'; return; }
   const before = { week: structuredClone(week), lastWeek };
   lastWeek = structuredClone(week);
-  week = { days: {}, recipes: {}, servings: week.servings || 6 };
+  const next = upcomingMonday() > weekStart() ? upcomingMonday() : addDays(weekStart(), 7);
+  week = { days: {}, recipes: {}, start: next, servings: week.servings || 6 };
   renderDays(); save({ week, lastWeek });
   $('status').textContent = '';
-  toast('New week started. Last week is saved.', { undo: () => { week = before.week; lastWeek = before.lastWeek; renderDays(); save({ week, lastWeek }); } });
+  toast(`New week: ${weekRange(next)}. Last week is saved.`, { undo: () => { week = before.week; lastWeek = before.lastWeek; renderDays(); save({ week, lastWeek }); } });
 };
 $('repeatWeek').onclick = () => {
-  week = { ...structuredClone(lastWeek), servings: week.servings || lastWeek.servings || 6 };
+  week = { ...structuredClone(lastWeek), start: weekStart(), servings: week.servings || lastWeek.servings || 6 };
   week.recipes = week.recipes || {};
   renderDays(); save({ week });
-  toast('Last week\'s dinners are back.', { undo: () => { week = { days: {}, recipes: {}, servings: week.servings }; renderDays(); save({ week }); } });
+  toast('Last week\'s dinners are back.', { undo: () => { week = { days: {}, recipes: {}, start: week.start, servings: week.servings }; renderDays(); save({ week }); } });
 };
 
 // ---------------------------------------------------------------- favorites
@@ -230,6 +264,39 @@ $('saveFav').onclick = () => {
   renderFavs(); if (n) save({ favorites: favs });
   $('status').textContent = n ? `Saved ${n} favorite${n > 1 ? 's' : ''}.` : 'Those meals are already saved.';
 };
+
+// ---------------------------------------------------------------- weekly staples
+const STAPLE_IDEAS = [['Milk', '2 gallons'], ['Bread', '2 loaves'], ['Eggs', '2 dozen'], ['Cereal', '3 boxes'], ['Bananas', '2 bunches'], ['Apples', '3 lb bag'],
+  ['Peanut butter', '1 jar'], ['Lunch meat', '2 lb'], ['Sliced cheese', '2 packs'], ['Yogurt', '12 cups'], ['Coffee', ''], ['Paper towels', '']];
+function renderStaples() {
+  $('staples').innerHTML = staples.length
+    ? staples.map((x, i) => `<button type="button" class="chip" data-st="${i}" aria-label="Remove ${esc(x.name)}">${esc(x.name)}${x.amount ? ` <span class="muted">· ${esc(x.amount)}</span>` : ''}<span class="x">×</span></button>`).join('')
+    : '<span class="muted">Nothing yet. Tap an idea below or add your own.</span>';
+  const have = new Set(staples.map(x => x.name.toLowerCase()));
+  const ideas = STAPLE_IDEAS.filter(([n]) => !have.has(n.toLowerCase()));
+  $('stapleIdeas').innerHTML = ideas.length ? '<span class="muted" style="width:100%">Ideas:</span>' + ideas.map(([n, a]) => `<button type="button" class="chip" data-idea="${esc(n)}" data-amt="${esc(a)}">+ ${esc(n)}</button>`).join('') : '';
+  $('staplesRow').classList.toggle('hide', !staples.length);
+  $('staplesLabel').textContent = `Add weekly staples (${staples.length} item${staples.length === 1 ? '' : 's'})`;
+}
+function addStaple(name, amount) {
+  name = name.trim(); amount = (amount || '').trim();
+  if (!name) return;
+  const i = staples.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) staples[i].amount = amount || staples[i].amount; else staples.push({ name, amount });
+  renderStaples(); save({ staples });
+}
+$('stapleAdd').onclick = () => { addStaple($('stapleName').value, $('stapleAmt').value); $('stapleName').value = ''; $('stapleAmt').value = ''; $('stapleName').focus(); };
+for (const id of ['stapleName', 'stapleAmt']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('stapleAdd').click(); } });
+$('stapleIdeas').onclick = e => { const b = e.target.closest('[data-idea]'); if (b) addStaple(b.dataset.idea, b.dataset.amt); };
+$('staples').onclick = e => {
+  const b = e.target.closest('[data-st]'); if (!b) return;
+  const i = +b.dataset.st, [gone] = staples.splice(i, 1);
+  renderStaples(); save({ staples });
+  toast(`Removed ${gone.name} from your weekly staples.`, { undo: () => { staples.splice(i, 0, gone); renderStaples(); save({ staples }); } });
+};
+$('useStaples').checked = local.get('fms-staples') !== '0';
+$('useStaples').onchange = () => local.set('fms-staples', $('useStaples').checked ? '1' : '0');
+$('editStaples').onclick = () => { openSettings(false); $('staplesCard').scrollIntoView(); };
 
 // ---------------------------------------------------------------- pantry
 function renderPantry() {
@@ -345,6 +412,7 @@ function render() {
     : (plan.krogerStatus ? plan.krogerStatus + ' ' : '') + 'These are estimates of typical Kroger prices.')
     + (have ? ` ${have} item${have === 1 ? '' : 's'} you already have ${have === 1 ? 'isn\'t' : 'aren\'t'} counted.` : '');
   $('openList').textContent = `Open shopping list · ${n.count} item${n.count === 1 ? '' : 's'}`;
+  $('sum-h').textContent = plan.weekStart ? `Shopping list for ${weekRange(plan.weekStart)}` : 'Shopping list';
   const used = (plan.recipes || []).filter(r => r.title);
   $('recipeNote').textContent = used.map(r => `${r.meal}: ${r.chosen ? 'your saved recipe, ' : ''}${r.title} (${r.source})`).join('; ') + '.';
   $('recipeInfo').classList.toggle('hide', !used.length);
@@ -386,8 +454,8 @@ function itemRow(it, i, done) {
 function renderShop() {
   if (!plan) { $('shopBody').classList.add('hide'); $('shopSub').textContent = 'Build a list on the Plan tab first.'; return; }
   $('shopBody').classList.remove('hide');
-  const meals = Array.isArray(plan.meals) ? plan.meals.join(', ') : plan.meals;
-  $('shopSub').textContent = `For: ${meals}. Tap items as they go in the cart.`;
+  const meals = [...(Array.isArray(plan.meals) ? plan.meals : [plan.meals]).filter(Boolean), ...(plan.items.some(it => it.meals?.includes('Weekly staples')) ? ['weekly staples'] : [])].join(', ');
+  $('shopSub').textContent = `${plan.weekStart ? `Week of ${weekRange(plan.weekStart)}. ` : ''}For: ${meals || 'this week'}. Tap items as they go in the cart.`;
   const rows = plan.items.map((it, i) => ({ it, i }));
   const act = rows.filter(x => !skipped(x.it));
   // One section per store (when more than one is used), each grouped by aisle.
@@ -584,12 +652,14 @@ function startSteps() {
 }
 $('build').onclick = async () => {
   const meals = plannedEntries();
-  if (!meals.length) { $('status').textContent = 'Add a meal to at least one day first.'; return; }
+  const withStaples = staples.length > 0 && $('useStaples').checked;
+  if (!meals.length && !withStaples) { $('status').textContent = 'Add a meal to at least one day first.'; return; }
   $('build').disabled = true;
   const stop = startSteps();
   let ok = false;
   try {
-    plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({ meals, servings: week.servings || 6 }) });
+    if (!week.start) { week.start = weekStart(); save({ week }); }
+    plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({ meals, servings: week.servings || 6, staples: withStaples, weekStart: week.start }) });
     ok = true; stop(true);
     shop = { built: plan.built, checked: [], skip: [] };
     render();
