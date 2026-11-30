@@ -34,7 +34,7 @@ const cleanStaples = v => (Array.isArray(v) ? v : [])
   .filter(x => x.name)
   .filter((x, i, a) => a.findIndex(y => y.name.toLowerCase() === x.name.toLowerCase()) === i)
   .slice(0, 40);
-const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip), stores: cleanStores(s?.stores) });
+const cleanShop = s => ({ built: clean(s?.built, 40) || null, checked: cleanList(s?.checked), skip: cleanList(s?.skip), stores: cleanStores(s?.stores), sent: clean(s?.sent, 40) || null });
 
 export default async function handler(req, res) {
   if (!checkPasscode(req, res)) return;

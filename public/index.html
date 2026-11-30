@@ -111,6 +111,7 @@
       <section class="card" aria-labelledby="kroger-h">
         <h2 id="kroger-h"><span class="num hide">3</span>Your Kroger store</h2>
         <p class="muted" id="krogerNow" style="margin-top:-6px">Live Kroger prices are off.</p>
+        <p class="row hide" id="kacctRow" style="margin:0 0 10px;gap:4px 12px"><span id="kacctText"></span><button type="button" class="link" id="kacctBtn" style="min-height:32px"></button></p>
         <div id="krogerPick" class="hide">
           <div class="row">
             <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code, like 40067" style="flex:1">
@@ -163,6 +164,19 @@
             <button type="button" id="copy">Copy list</button>
           </div>
         </div>
+
+        <section class="card hide" id="kcartCard" aria-labelledby="kcart-h">
+          <h2 id="kcart-h">Kroger pickup or delivery</h2>
+          <p class="muted" id="kcartText" style="margin-top:-6px"></p>
+          <div class="row" id="kcartConnectRow"><button type="button" class="go" id="kcartConnect">Connect Kroger account</button></div>
+          <div class="row hide" id="kcartSendRow">
+            <select id="kcartMode" aria-label="Pickup or delivery"><option value="PICKUP">Pickup</option><option value="DELIVERY">Delivery</option></select>
+            <button type="button" class="go" id="kcartSend">Send to Kroger cart</button>
+          </div>
+          <div class="status muted" id="kcartStatus" role="status"></div>
+          <p class="note hide" id="kcartMissing"></p>
+          <p class="hide" id="kcartOpen"><a class="go-link" href="https://www.kroger.com/cart" target="_blank" rel="noopener">Open my Kroger cart</a></p>
+        </section>
 
         <details class="card before" id="beforeCard">
           <summary><span><b>Before you go</b><span class="muted" id="beforeSub">Coupons, and prices worth comparing</span></span></summary>

@@ -80,6 +80,7 @@ function fakeClaude(body, res) {
 }
 
 // Like Kroger's real firewall: too many searches at once get an HTML "Access Denied" 403.
+const tokenCalls = [], cartCalls = [];
 let inflight = 0, maxInflight = 0, productCalls = 0, firewall = 'normal'; // 'normal' | 'once' | 'always'
 const accessDenied = res => { res.statusCode = 403; res.setHeader('Content-Type', 'text/html'); res.end('<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY><H1>Access Denied</H1>You don\'t have permission to access "http&#58;&#47;&#47;api&#46;kroger&#46;com&#47;v1&#47;products"</BODY></HTML>'); };
 
@@ -125,7 +126,22 @@ before(async () => {
     res.setHeader('Content-Type', 'application/json');
     let body = ''; for await (const c of req) body += c;
     if (u.pathname === '/v1/messages') return fakeClaude(body, res);
-    if (u.pathname === '/v1/connect/oauth2/token') return res.end(JSON.stringify({ access_token: 't', expires_in: 1800 }));
+    if (u.pathname === '/v1/connect/oauth2/token') {
+      // Like Kroger: app tokens (client_credentials), and shopper tokens from a sign-in code or a refresh.
+      const form = new URLSearchParams(body);
+      tokenCalls.push(form.get('grant_type'));
+      if (form.get('grant_type') === 'authorization_code') {
+        if (form.get('code') !== 'good') { res.statusCode = 400; return res.end(JSON.stringify({ error: 'invalid_grant' })); }
+        return res.end(JSON.stringify({ access_token: 'user-1', refresh_token: 'r1', expires_in: 1800 }));
+      }
+      if (form.get('grant_type') === 'refresh_token') return res.end(JSON.stringify({ access_token: 'user-2', refresh_token: 'r2', expires_in: 1800 }));
+      return res.end(JSON.stringify({ access_token: 't', expires_in: 1800 }));
+    }
+    if (u.pathname === '/v1/cart/add') {
+      cartCalls.push({ method: req.method, auth: req.headers.authorization, body: JSON.parse(body) });
+      if (req.headers.authorization === 'Bearer user-revoked') { res.statusCode = 401; return res.end('{"error":"invalid_token"}'); }
+      res.statusCode = 204; return res.end();
+    }
     if (u.pathname === '/v1/locations') return res.end(JSON.stringify({ data: [{ locationId: '01400943', name: 'Kroger Simpsonville', address: { addressLine1: '100 Main St', city: 'Simpsonville' } }] }));
     if (u.pathname === '/v1/products' && u.searchParams.get('filter.locationId') === 'BADSTORE') {
       res.statusCode = 400;
@@ -143,7 +159,8 @@ before(async () => {
       // Like the real search: results depend on the term, may include a cheaper wrong product,
       // and may list a product with no price at this store.
       const term = (u.searchParams.get('filter.term') || '').toLowerCase();
-      const p = (description, size, price) => ({ description, items: [{ size, ...(price ? { price } : {}) }] });
+      const upc = d => '000' + String([...d].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 1e10, 7)).padStart(10, '0');
+      const p = (description, size, price) => ({ description, upc: upc(description), productId: upc(description), items: [{ size, ...(price ? { price } : {}) }] });
       let data = [];
       if (term.includes('beef')) data = [p('Kroger® 80/20 Ground Beef Patties 4 ct', '1.2 lb', { regular: 5.99, promo: 4.49 }), p('Kroger® 80/20 Ground Beef', '1 lb', { regular: 5.49, promo: 4.99 })];
       else if (term.includes('chicken')) data = [p('Kroger® Boneless Skinless Chicken Breasts', '3 lb', { regular: 9.99, promo: 6.99 })];
@@ -742,4 +759,83 @@ test('weekly staples can be looked up at Kroger and kept as the exact product', 
   assert.match(prompt, /- Kroger® 80\/20 Ground Beef \(2 × 1 lb a week\): the family's chosen Kroger product/);
   assert.doesNotMatch(prompt, /- Bread[^\n]*chosen Kroger product/);
   await call('/api/data', { method: 'POST', body: JSON.stringify({ staples: [] }) });
+});
+
+// ---------------------------------------------------------------- Kroger cart
+const kcart = (opts = {}) => call('/api/kroger-cart', opts);
+const raw = (path) => fetch(`http://localhost:${PORT}${path}`, { redirect: 'manual' });
+async function startKrogerSignIn() {
+  const d = await (await kcart({ method: 'POST', body: JSON.stringify({ connect: true }) })).json();
+  return new URL(d.url);
+}
+
+test('connecting a Kroger account goes through Kroger sign-in and checks the state', async () => {
+  assert.equal((await (await kcart()).json()).connected, false);
+  const u = await startKrogerSignIn();
+  assert.equal(u.pathname, '/v1/connect/oauth2/authorize');
+  assert.equal(u.searchParams.get('scope'), 'cart.basic:write');
+  assert.equal(u.searchParams.get('response_type'), 'code');
+  assert.equal(u.searchParams.get('redirect_uri'), `http://localhost:${PORT}/api/kroger-cart`);
+  const state = u.searchParams.get('state');
+  assert.match(state, /^[a-f0-9]{32}$/);
+  // A made-up state is refused.
+  let r = await raw('/api/kroger-cart?code=good&state=' + 'f'.repeat(32));
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/?kroger=expired');
+  // Declined on Kroger's page.
+  const u2 = await startKrogerSignIn();
+  r = await raw('/api/kroger-cart?error=access_denied&state=' + u2.searchParams.get('state'));
+  assert.equal(r.headers.get('location'), '/?kroger=declined');
+  // The real one connects, once.
+  r = await raw(`/api/kroger-cart?code=good&state=${state}`);
+  assert.equal(r.headers.get('location'), '/?kroger=connected');
+  assert.equal((await (await kcart()).json()).connected, true);
+  r = await raw(`/api/kroger-cart?code=good&state=${state}`);
+  assert.equal(r.headers.get('location'), '/?kroger=expired', 'a state works only once');
+  // The shopper's tokens never come back to the phone.
+  assert.doesNotMatch(JSON.stringify(await (await kcart()).json()), /user-1|r1/);
+});
+
+test('the Kroger part of the list goes to the Kroger cart with exact products and quantities', async () => {
+  const d = await (await build('Tacos')).json();
+  const beef = d.items.find(it => it.live?.product === 'Kroger® 80/20 Ground Beef');
+  assert.match(beef.live.upc, /^\d{13}$/, 'matched products carry their UPC');
+  const before = cartCalls.length;
+  let r = await kcart({ method: 'POST', body: JSON.stringify({ modality: 'PICKUP', items: [{ upc: beef.live.upc, quantity: 2 }, { upc: 'nope', quantity: 1 }] }) });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).added, 1);
+  const sent = cartCalls.slice(before)[0];
+  assert.equal(sent.method, 'PUT');
+  assert.equal(sent.auth, 'Bearer user-1');
+  assert.deepEqual(sent.body, { items: [{ upc: beef.live.upc, quantity: 2, modality: 'PICKUP' }] });
+  r = await kcart({ method: 'POST', body: JSON.stringify({ items: [] }) });
+  assert.equal(r.status, 400);
+});
+
+test('an expired Kroger token is refreshed, and a revoked one asks to connect again', async () => {
+  const file = 'data/store.json';
+  let all = JSON.parse(await fs.readFile(file, 'utf8'));
+  all.krogerUser.expires = 0;
+  await fs.writeFile(file, JSON.stringify(all));
+  const before = cartCalls.length;
+  let r = await kcart({ method: 'POST', body: JSON.stringify({ modality: 'DELIVERY', items: [{ upc: '0001111041700', quantity: 1 }] }) });
+  assert.equal(r.status, 200);
+  assert.ok(tokenCalls.includes('refresh_token'));
+  assert.equal(cartCalls.at(-1).auth, 'Bearer user-2');
+  assert.equal(cartCalls.at(-1).body.items[0].modality, 'DELIVERY');
+  all = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(all.krogerUser.refresh, 'r2', 'the new refresh token is kept');
+  all.krogerUser.access = 'user-revoked';
+  await fs.writeFile(file, JSON.stringify(all));
+  r = await kcart({ method: 'POST', body: JSON.stringify({ items: [{ upc: '0001111041700', quantity: 1 }] }) });
+  assert.equal(r.status, 401);
+  assert.equal((await r.json()).needsConnect, true);
+  assert.equal((await (await kcart()).json()).connected, false);
+  assert.ok(cartCalls.length > before);
+});
+
+test('disconnecting the Kroger account', async () => {
+  const u = await startKrogerSignIn();
+  await raw(`/api/kroger-cart?code=good&state=${u.searchParams.get('state')}`);
+  assert.equal((await (await kcart()).json()).connected, true);
+  assert.equal((await (await kcart({ method: 'DELETE' })).json()).connected, false);
 });

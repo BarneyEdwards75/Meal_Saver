@@ -20,6 +20,7 @@ let recipeBox = [], found = [];
 let settings = { weeklyBudget: 230 };
 let lastWeek = null;
 let staples = [];
+let krogerAccount = { connected: false };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-family-code': code, ...(opts.headers || {}) } });
@@ -96,6 +97,7 @@ async function start() {
     shop = d.shop || shop;
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     renderDays(); renderFavs(); renderPantry(); renderKroger(); renderStaples();
+    if (krogerConfigured) api('/api/kroger-cart').then(d => { krogerAccount = d; renderKrogerAccount(); renderShop(); }).catch(() => {});
     $('serv').textContent = week.servings || 6;
     if (d.latest && Array.isArray(d.latest.items)) {
       plan = d.latest;
@@ -105,7 +107,13 @@ async function start() {
     $('famServ').textContent = week.servings || 6;
     // A recipe shared to the app from another app (Share > Meal Saver) or a link like /?url=...
     const shared = sharedLink();
-    if (shared) {
+    const kr = new URLSearchParams(location.search).get('kroger');
+    if (kr) {
+      // Back from Kroger's sign-in page.
+      history.replaceState(null, '', '/');
+      showTab('shop');
+      toast({ connected: 'Kroger account connected. You can send the list to your Kroger cart now.', declined: 'Kroger sign-in was canceled.', expired: 'That Kroger sign-in took too long. Tap Connect again.' }[kr] || 'Kroger sign-in didn\'t finish. Tap Connect again.', { ms: 8000 });
+    } else if (shared) {
       history.replaceState(null, '', '/');
       showTab('recipes');
       $('recipeFind').value = shared;
@@ -536,6 +544,7 @@ function renderShop() {
   $('appLinks').innerHTML = FMS.APPS.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
   $('tips').innerHTML = (plan.tips || []).map(x => `<li>${esc(x)}</li>`).join('');
   $('tipsBox').classList.toggle('hide', !(plan.tips || []).length);
+  renderKrogerCart();
   $('beforeSub').textContent = compare.length ? `${compare.length} price${compare.length === 1 ? '' : 's'} worth comparing, plus coupons` : 'Coupons and weekly ads';
 }
 const nameAt = i => plan.items[+i].name;
@@ -596,6 +605,56 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; }
   catch { $('copy').textContent = 'Copy not allowed here'; }
   setTimeout(() => { $('copy').textContent = 'Copy list'; }, 2000);
+};
+
+// ---------------------------------------------------------------- send the Kroger part of the list to the Kroger cart
+// Items she'll buy at Kroger that matched an exact Kroger product (the cart needs its UPC).
+const krogerItems = () => active().filter(it => storeOf(it) === 'Kroger');
+function renderKrogerCart() {
+  const its = krogerItems(), ready = its.filter(it => it.live?.upc), missing = its.filter(it => !it.live?.upc);
+  $('kcartCard').classList.toggle('hide', !krogerConfigured || !its.length);
+  if (!krogerConfigured || !its.length) return;
+  const connected = krogerAccount.connected;
+  $('kcartConnectRow').classList.toggle('hide', connected);
+  $('kcartSendRow').classList.toggle('hide', !connected || !ready.length);
+  $('kcartText').textContent = !connected
+    ? 'Send the Kroger part of this list to your Kroger cart, then clip coupons and check out in the Kroger app. Connect your Kroger account once to start.'
+    : ready.length
+      ? `${ready.length} Kroger item${ready.length === 1 ? '' : 's'} ready to add to your Kroger cart. Clip coupons and check out in the Kroger app.`
+      : 'Build the list again to send it: this list was made before Kroger cart sending was added.';
+  $('kcartSend').textContent = shop.sent ? 'Send again' : `Send ${ready.length} item${ready.length === 1 ? '' : 's'} to Kroger cart`;
+  $('kcartMissing').classList.toggle('hide', !missing.length || !connected);
+  $('kcartMissing').textContent = missing.length ? `Not matched to an exact Kroger product, so add these in the Kroger app: ${missing.map(it => it.name).join(', ')}.` : '';
+  $('kcartOpen').classList.toggle('hide', !shop.sent);
+  if (shop.sent && !$('kcartStatus').textContent) $('kcartStatus').textContent = `Sent to your Kroger cart at ${new Date(shop.sent).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Sending again adds the items again.`;
+}
+$('kcartConnect').onclick = async () => {
+  $('kcartConnect').disabled = true;
+  try { location.href = (await api('/api/kroger-cart', { method: 'POST', body: JSON.stringify({ connect: true }) })).url; }
+  catch (e) { failed(e, 'kcartStatus'); $('kcartConnect').disabled = false; }
+};
+$('kcartSend').onclick = async () => {
+  const ready = krogerItems().filter(it => it.live?.upc);
+  $('kcartSend').disabled = true; $('kcartStatus').textContent = 'Adding to your Kroger cart…';
+  try {
+    const d = await api('/api/kroger-cart', { method: 'POST', body: JSON.stringify({ modality: $('kcartMode').value, items: ready.map(it => ({ upc: it.live.upc, quantity: it.quantity || 1 })) }) });
+    shop.sent = new Date().toISOString(); save({ shop });
+    $('kcartStatus').textContent = `Added ${d.added} item${d.added === 1 ? '' : 's'} to your Kroger cart for ${$('kcartMode').value === 'DELIVERY' ? 'delivery' : 'pickup'}. Open the Kroger app to clip coupons and check out.`;
+    renderKrogerCart();
+  } catch (e) {
+    if (e.status === 401) { krogerAccount = { connected: false }; renderKrogerAccount(); renderKrogerCart(); }
+    failed(e, 'kcartStatus');
+  } finally { $('kcartSend').disabled = false; }
+};
+function renderKrogerAccount() {
+  $('kacctRow').classList.toggle('hide', !krogerConfigured);
+  $('kacctText').textContent = krogerAccount.connected ? 'Kroger account: connected for sending the list to your cart.' : 'Kroger account: not connected.';
+  $('kacctBtn').textContent = krogerAccount.connected ? 'Disconnect' : 'Connect';
+}
+$('kacctBtn').onclick = async () => {
+  if (!krogerAccount.connected) return $('kcartConnect').onclick();
+  try { krogerAccount = await api('/api/kroger-cart', { method: 'DELETE' }); renderKrogerAccount(); renderShop(); toast('Kroger account disconnected.'); }
+  catch (e) { failed(e, 'krogerNow'); }
 };
 
 // Keep the phone's screen on while the Shop tab is open (if the phone allows it).
