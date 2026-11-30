@@ -242,3 +242,11 @@ details.info.inline{display:inline-block;margin:0 0 0 6px}
 .weekbar .icon{font-size:24px;line-height:1}
 .day .dname small.date{color:var(--quiet);text-transform:none;letter-spacing:0;font-weight:500;font-size:13px}
 .day.today .dname small.date{color:var(--accent);text-transform:uppercase;letter-spacing:.04em;font-weight:700;font-size:12px}
+/* Kroger product lookup for weekly staples */
+.kprods{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.kprods button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;height:auto;padding:10px 12px;font-weight:400}
+.kprods .nm{display:block;font-weight:600}
+.kprods .pr{font-weight:700;white-space:nowrap;text-align:right}
+.kprods .tag{display:block;font-size:11px;font-weight:700;color:#fff;background:var(--leaf);border-radius:999px;padding:1px 8px;margin-top:3px;text-align:center}
+.kprods s{display:block;font-weight:400;font-size:12px}
+.ktag{font-size:11px;font-weight:700;color:var(--leaf);border:1px solid currentColor;border-radius:999px;padding:0 6px;margin-right:6px}

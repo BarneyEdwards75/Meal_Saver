@@ -674,7 +674,7 @@ test('store choices for items are saved with the checklist', async () => {
 test('weekly staples are saved, cleaned and added to every list', async () => {
   await call('/api/data', { method: 'POST', body: JSON.stringify({ staples: [{ name: 'Milk', amount: '2 gallons' }, { name: 'milk', amount: 'dupe' }, { name: '  ' }, { name: 'Bread' }] }) });
   const d = await (await call('/api/data')).json();
-  assert.deepEqual(d.staples, [{ name: 'Milk', amount: '2 gallons' }, { name: 'Bread', amount: '' }]);
+  assert.deepEqual(d.staples, [{ name: 'Milk', amount: '2 gallons', kroger: false }, { name: 'Bread', amount: '', kroger: false }]);
   let before = claudeCalls.length;
   let r = await build('Tacos');
   assert.equal(r.status, 200);
@@ -724,4 +724,22 @@ test('the daily limit explains itself and says when it starts over', async () =>
   const after = JSON.parse(await fs.readFile(file, 'utf8'));
   after[key] = was ?? 0;
   await fs.writeFile(file, JSON.stringify(after));
+});
+
+test('weekly staples can be looked up at Kroger and kept as the exact product', async () => {
+  const r = await call('/api/kroger-search?q=' + encodeURIComponent('ground beef'));
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.deepEqual(d.products.map(p => p.product), ['Kroger® 80/20 Ground Beef Patties 4 ct', 'Kroger® 80/20 Ground Beef']);
+  assert.deepEqual(d.products[1], { product: 'Kroger® 80/20 Ground Beef', size: '1 lb', price: 4.99, regular: 5.49, onSale: true });
+  assert.equal((await call('/api/kroger-search?q=')).status, 400);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ staples: [{ name: 'Kroger® 80/20 Ground Beef', amount: '2 × 1 lb', kroger: true }, { name: 'Bread', kroger: 'yes' }] }) });
+  const data = await (await call('/api/data')).json();
+  assert.deepEqual(data.staples, [{ name: 'Kroger® 80/20 Ground Beef', amount: '2 × 1 lb', kroger: true }, { name: 'Bread', amount: '', kroger: false }]);
+  const before = claudeCalls.length;
+  await build('Tacos');
+  const prompt = claudeCalls.slice(before).at(-1).messages[0].content;
+  assert.match(prompt, /- Kroger® 80\/20 Ground Beef \(2 × 1 lb a week\): the family's chosen Kroger product/);
+  assert.doesNotMatch(prompt, /- Bread[^\n]*chosen Kroger product/);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ staples: [] }) });
 });

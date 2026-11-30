@@ -30,7 +30,7 @@ const cleanStores = v => Object.fromEntries(Object.entries(v && typeof v === 'ob
   .filter(([name, store]) => clean(name) && OTHER_STORES.includes(store)).slice(0, 200).map(([name, store]) => [clean(name), store]));
 // The "Buy every week" list: [{ name, amount }], amount optional ("2 gallons").
 const cleanStaples = v => (Array.isArray(v) ? v : [])
-  .map(x => ({ name: clean(x?.name, 60), amount: clean(x?.amount, 40) }))
+  .map(x => ({ name: clean(x?.name, 120), amount: clean(x?.amount, 40), kroger: x?.kroger === true }))
   .filter(x => x.name)
   .filter((x, i, a) => a.findIndex(y => y.name.toLowerCase() === x.name.toLowerCase()) === i)
   .slice(0, 40);

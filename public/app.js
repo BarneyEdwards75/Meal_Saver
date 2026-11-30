@@ -270,7 +270,7 @@ const STAPLE_IDEAS = [['Milk', '2 gallons'], ['Bread', '2 loaves'], ['Eggs', '2 
   ['Peanut butter', '1 jar'], ['Lunch meat', '2 lb'], ['Sliced cheese', '2 packs'], ['Yogurt', '12 cups'], ['Coffee', ''], ['Paper towels', '']];
 function renderStaples() {
   $('staples').innerHTML = staples.length
-    ? staples.map((x, i) => `<button type="button" class="chip" data-st="${i}" aria-label="Remove ${esc(x.name)}">${esc(x.name)}${x.amount ? ` <span class="muted">· ${esc(x.amount)}</span>` : ''}<span class="x">×</span></button>`).join('')
+    ? staples.map((x, i) => `<button type="button" class="chip" data-st="${i}" aria-label="Remove ${esc(x.name)}">${x.kroger ? '<span class="ktag">Kroger</span>' : ''}${esc(x.name)}${x.amount ? ` <span class="muted">· ${esc(x.amount)}</span>` : ''}<span class="x">×</span></button>`).join('')
     : '<span class="muted">Nothing yet. Tap an idea below or add your own.</span>';
   const have = new Set(staples.map(x => x.name.toLowerCase()));
   const ideas = STAPLE_IDEAS.filter(([n]) => !have.has(n.toLowerCase()));
@@ -278,15 +278,37 @@ function renderStaples() {
   $('staplesRow').classList.toggle('hide', !staples.length);
   $('staplesLabel').textContent = `Add weekly staples (${staples.length} item${staples.length === 1 ? '' : 's'})`;
 }
-function addStaple(name, amount) {
+function addStaple(name, amount, kroger = false) {
   name = name.trim(); amount = (amount || '').trim();
   if (!name) return;
   const i = staples.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
-  if (i >= 0) staples[i].amount = amount || staples[i].amount; else staples.push({ name, amount });
+  if (i >= 0) { staples[i].amount = amount || staples[i].amount; staples[i].kroger = kroger || staples[i].kroger; } else staples.push({ name, amount, kroger });
   renderStaples(); save({ staples });
 }
 $('stapleAdd').onclick = () => { addStaple($('stapleName').value, $('stapleAmt').value); $('stapleName').value = ''; $('stapleAmt').value = ''; $('stapleName').focus(); };
 for (const id of ['stapleName', 'stapleAmt']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('stapleAdd').click(); } });
+// Look the item up at the family's Kroger and pick the exact product.
+let krogerFound = [];
+$('stapleFind').onclick = async () => {
+  const q = $('stapleName').value.trim();
+  if (!q) { $('stapleStatus').textContent = 'Type what to look for first, like milk.'; return; }
+  $('stapleFind').disabled = true; $('stapleStatus').textContent = 'Looking at Kroger…'; $('stapleProducts').innerHTML = '';
+  try {
+    const d = await api('/api/kroger-search?q=' + encodeURIComponent(q));
+    krogerFound = d.products || [];
+    $('stapleStatus').textContent = krogerFound.length ? `${krogerFound.length} at ${d.store}, today's prices. Tap one to buy it every week.` : `Nothing priced at ${d.store} for that. Try a simpler word.`;
+    $('stapleProducts').innerHTML = krogerFound.map((p, i) => `<li><button type="button" data-kp="${i}"><span><span class="nm">${esc(p.product)}</span><span class="amt-line">${esc(p.size)}</span></span><span class="pr">${money(p.price)}${p.onSale ? `<span class="tag">Sale</span><s class="muted">${money(p.regular)}</s>` : ''}</span></button></li>`).join('');
+  } catch (e) { failed(e, 'stapleStatus'); }
+  finally { $('stapleFind').disabled = false; }
+};
+$('stapleProducts').onclick = e => {
+  const b = e.target.closest('[data-kp]'); if (!b) return;
+  const p = krogerFound[+b.dataset.kp];
+  const amount = $('stapleAmt').value.trim() || (p.size ? `1 × ${p.size}` : '1');
+  addStaple(p.product, amount, true);
+  $('stapleProducts').innerHTML = ''; $('stapleName').value = ''; $('stapleAmt').value = '';
+  $('stapleStatus').textContent = `Added ${p.product} (${amount} a week).`;
+};
 $('stapleIdeas').onclick = e => { const b = e.target.closest('[data-idea]'); if (b) addStaple(b.dataset.idea, b.dataset.amt); };
 $('staples').onclick = e => {
   const b = e.target.closest('[data-st]'); if (!b) return;
