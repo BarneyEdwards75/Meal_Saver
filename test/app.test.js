@@ -190,7 +190,7 @@ before(async () => {
   await fs.rm('data', { recursive: true, force: true });
 
   app = spawn(process.execPath, ['--import', './test/tmp/fake-fetch.mjs', 'server.js'], {
-    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', PHOTO_GAP_MS: '0', MAX_PLANS_PER_DAY: '500', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
+    env: { ...process.env, PORT: String(PORT), FAMILY_PASSCODE: 'pickles', HOUSEHOLDS: 'parents:parents-123, inlaws:inlaws-456, short:abc, dupe:pickles', ANTHROPIC_API_KEY: 'test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', KROGER_CLIENT_ID: 'a', KROGER_CLIENT_SECRET: 'b', SPOONACULAR_API_KEY: 'test-key', KROGER_LOCATION_ID: '', KROGER_RETRY_WAIT_MS: '20', PHOTO_GAP_MS: '0', MAX_PLANS_PER_DAY: '500', KROGER_PAUSE_MS: '300', UPSTASH_REDIS_REST_URL: '', KV_REST_API_URL: '', VERCEL: '' },
     stdio: 'pipe',
   });
   await new Promise(r => app.stdout.once('data', r));
@@ -838,4 +838,70 @@ test('disconnecting the Kroger account', async () => {
   await raw(`/api/kroger-cart?code=good&state=${u.searchParams.get('state')}`);
   assert.equal((await (await kcart()).json()).connected, true);
   assert.equal((await (await kcart({ method: 'DELETE' })).json()).connected, false);
+});
+
+// ---------------------------------------------------------------- households
+import { households } from '../lib/auth.js';
+const asParents = (path, opts = {}) => call(path, opts, 'parents-123');
+const asInlaws = (path, opts = {}) => call(path, opts, 'inlaws-456');
+
+test('households come from FAMILY_PASSCODE and HOUSEHOLDS, skipping bad entries', () => {
+  const saved = { f: process.env.FAMILY_PASSCODE, h: process.env.HOUSEHOLDS };
+  process.env.FAMILY_PASSCODE = 'pickles';
+  process.env.HOUSEHOLDS = 'Parents:parents-123, inlaws:inlaws-456, short:abc, dupe:pickles, main:sneaky-1, :nocode, parents:again-123';
+  assert.deepEqual(households().map(h => h.id), ['main', 'parents', 'inlaws']);
+  process.env.FAMILY_PASSCODE = saved.f ?? ''; process.env.HOUSEHOLDS = saved.h ?? '';
+  if (!saved.f) delete process.env.FAMILY_PASSCODE;
+  if (!saved.h) delete process.env.HOUSEHOLDS;
+});
+
+test('each household has its own data and can\'t see the others', async () => {
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ favorites: ['Our tacos'], staples: [{ name: 'Our milk' }] }) });
+  const parents0 = await (await asParents('/api/data')).json();
+  assert.deepEqual(parents0.favorites, [], 'a new household starts empty');
+  assert.deepEqual(parents0.staples, []);
+  assert.equal(parents0.krogerStore, null, 'and picks its own Kroger store (welcome setup)');
+  await asParents('/api/data', { method: 'POST', body: JSON.stringify({ favorites: ['Pot roast'], week: { days: { Sun: 'Pot roast' }, servings: 2 } }) });
+  await asInlaws('/api/data', { method: 'POST', body: JSON.stringify({ favorites: ['Lasagna'] }) });
+  const [main, parents, inlaws] = await Promise.all([call('/api/data'), asParents('/api/data'), asInlaws('/api/data')].map(p => p.then(r => r.json())));
+  assert.deepEqual(main.favorites, ['Our tacos']);
+  assert.deepEqual(parents.favorites, ['Pot roast']);
+  assert.equal(parents.week.servings, 2);
+  assert.deepEqual(inlaws.favorites, ['Lasagna']);
+  assert.notEqual(main.week.days.Sun, 'Pot roast', 'the parents\' week is not ours');
+  // Recipe boxes are separate too.
+  await asParents('/api/recipes', { method: 'POST', body: JSON.stringify({ recipe: { title: 'Grandma pot roast', ingredients: '3 lb chuck roast' } }) });
+  assert.ok(!(await (await call('/api/recipes')).json()).box.some(r => r.title === 'Grandma pot roast'));
+  assert.ok((await (await asParents('/api/recipes')).json()).box.some(r => r.title === 'Grandma pot roast'));
+  // Bad or skipped passcodes don't open anything.
+  for (const code of ['abc', 'nope', '']) assert.equal((await call('/api/data', {}, code)).status, 401, code);
+  await call('/api/data', { method: 'POST', body: JSON.stringify({ favorites: [], staples: [] }) });
+});
+
+test('each household has its own daily limit', async () => {
+  const file = 'data/store.json';
+  const all = JSON.parse(await fs.readFile(file, 'utf8'));
+  const key = `count:${new Date().toISOString().slice(0, 10)}`;
+  const was = all[key];
+  all[key] = 10_000;
+  await fs.writeFile(file, JSON.stringify(all));
+  assert.equal((await build('Tacos')).status, 429, 'ours is used up');
+  await asParents('/api/data', { method: 'POST', body: JSON.stringify({ krogerStore: { id: '01400943', name: 'Kroger Simpsonville' } }) });
+  const r = await asParents('/api/plan', { method: 'POST', body: JSON.stringify({ meals: ['Tacos'], servings: 2 }) });
+  assert.equal(r.status, 200, 'the parents can still build');
+  const after = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(after[`h:parents:${key}`], 1);
+  after[key] = was ?? 0;
+  await fs.writeFile(file, JSON.stringify(after));
+});
+
+test('a household connects its own Kroger account', async () => {
+  const mainBefore = (await (await kcart()).json()).connected;
+  const d = await (await asParents('/api/kroger-cart', { method: 'POST', body: JSON.stringify({ connect: true }) })).json();
+  const state = new URL(d.url).searchParams.get('state');
+  const r = await raw(`/api/kroger-cart?code=good&state=${state}`);
+  assert.equal(r.headers.get('location'), '/?kroger=connected');
+  assert.equal((await (await asParents('/api/kroger-cart')).json()).connected, true);
+  assert.equal((await (await asInlaws('/api/kroger-cart')).json()).connected, false);
+  assert.equal((await (await kcart()).json()).connected, mainBefore, 'ours is unchanged');
 });

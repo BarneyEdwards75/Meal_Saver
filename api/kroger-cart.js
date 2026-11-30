@@ -7,7 +7,7 @@
 // Register https://<this site>/api/kroger-cart as a redirect URI in the Kroger developer app.
 import crypto from 'node:crypto';
 import { checkPasscode, readJson } from '../lib/auth.js';
-import { get, set, getTemp, setTemp, usingRedis } from '../lib/store.js';
+import { get, set, getTemp, setTemp, usingRedis, currentHousehold, runAsHousehold } from '../lib/store.js';
 import { krogerConfigured, authorizeUrl, exchangeCode, refreshUserToken, addToCart } from '../lib/kroger.js';
 import { forFamily } from '../lib/errors.js';
 
@@ -19,16 +19,19 @@ const redirectUri = req => {
 };
 const back = (res, msg) => { res.statusCode = 302; res.setHeader('Location', '/?kroger=' + encodeURIComponent(msg)); res.end(); };
 
-// The one-time "state" code that proves Kroger's redirect belongs to a sign-in started here (10 minutes).
+// The one-time "state" code that proves Kroger's redirect belongs to a sign-in started here
+// (10 minutes). It also remembers which household started it, since Kroger's redirect
+// comes back without the passcode.
 const stateKey = s => 'krogerState:' + s;
 async function saveState(s) {
-  if (usingRedis) await setTemp(stateKey(s), true, 600); else await set(stateKey(s), Date.now());
+  const household = currentHousehold();
+  if (usingRedis) await setTemp(stateKey(s), { household }, 600); else await set(stateKey(s), { household, at: Date.now() });
 }
 async function takeState(s) {
-  if (!/^[a-f0-9]{32}$/.test(s)) return false;
-  if (usingRedis) { const ok = await getTemp(stateKey(s)); await setTemp(stateKey(s), false, 1); return ok === true; }
-  const t = await get(stateKey(s)); await set(stateKey(s), null);
-  return Boolean(t) && Date.now() - t < 600_000;
+  if (!/^[a-f0-9]{32}$/.test(s)) return null;
+  if (usingRedis) { const v = await getTemp(stateKey(s)); await setTemp(stateKey(s), null, 1); return v?.household || null; }
+  const v = await get(stateKey(s)); await set(stateKey(s), null);
+  return v && Date.now() - v.at < 600_000 ? v.household : null;
 }
 
 // A working access token, refreshed when it's about to expire. null if not connected.
@@ -47,10 +50,11 @@ export default async function handler(req, res) {
   try {
     // Kroger's redirect after she approves (a browser visit, so no passcode header; the state proves it).
     if (req.method === 'GET' && (url.searchParams.has('code') || url.searchParams.has('error'))) {
-      if (!(await takeState(url.searchParams.get('state') || ''))) return back(res, 'expired');
+      const household = await takeState(url.searchParams.get('state') || '');
+      if (!household) return back(res, 'expired');
       if (url.searchParams.has('error')) return back(res, 'declined');
       const tokens = await exchangeCode(url.searchParams.get('code'), redirectUri(req));
-      await set('krogerUser', { ...tokens, connectedAt: new Date().toISOString() });
+      await runAsHousehold(household, () => set('krogerUser', { ...tokens, connectedAt: new Date().toISOString() }));
       return back(res, 'connected');
     }
     if (!checkPasscode(req, res)) return;
